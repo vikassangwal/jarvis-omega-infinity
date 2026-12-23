@@ -1,0 +1,1 @@
+<resources><style name="OneTheme" parent="@android:style/Theme.Material.NoActionBar"><item name="android:windowBackground">#090B11</item><item name="android:colorAccent">#9DDAFF</item><item name="android:statusBarColor">#090B11</item><item name="android:navigationBarColor">#090B11</item></style></resources>

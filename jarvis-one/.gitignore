@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+*.apk
+*.exe
+*.pem
+*.key
+*.jks
+*.p12
+*.dpapi
+*.keystore
+*.sqlite*
+*.log
+*.db*
+__pycache__/
+/build/
+/data/

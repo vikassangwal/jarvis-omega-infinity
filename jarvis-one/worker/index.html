@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="hi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jarvis One · Day jobs</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:24px 18px 60px;max-width:920px;background:#0c111c;color:#edf5ff;font:16px/1.55 system-ui,sans-serif;color-scheme:dark}
+header,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:22px}
+b,small,a{color:#7ae9d0}small{letter-spacing:.06em}h1,h2,h3,p{margin:4px 0 10px}h1{font-size:30px;letter-spacing:-.02em}h2{font-size:19px}
+p,label,summary{color:#b4c4db}section,article{padding:20px;border:1px solid #27374c;background:#141e2e;border-radius:18px;margin:15px 0;overflow-wrap:anywhere}
+input,button,textarea,select{font:inherit;border-radius:10px;border:1px solid #3b4e68;padding:10px 13px;max-width:100%;color:#edf5ff;background:#0e1624}
+label,input,textarea,select{display:block;width:100%}input,textarea,select{margin:4px 0 13px}label{flex:1 1 220px}textarea{resize:vertical}
+button,summary{cursor:pointer}button{background:#24344c;font-weight:600}button:hover{border-color:#77ead1}button:disabled{opacity:.6}
+.go{color:#092d27;background:#7ce5cf;border-color:transparent}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+#notice{color:#ffbb9d;position:sticky;top:0;background:#0c111c;z-index:1}#notice:empty{display:none}article .row{margin-top:14px}
+@media(max-width:540px){body{padding:12px}article,section{padding:14px}h1{font-size:25px}}
+</style>
+<header><div><small>J &nbsp; / &nbsp; JARVIS ONE</small><h1>दिनभर के काम</h1></div><button hidden id="exit">सत्र बंद करें</button></header>
+<p role="alert" id="notice"></p>
+<section id="login"><form id="sign"><h2>अपना सर्वर जोड़ें</h2>
+<p>अपने सर्वर का Worker token डालें। इसे केवल इस टैब की मेमोरी में रखा जाएगा।</p>
+<input id="secret" type="password" autocomplete="off" placeholder="Worker token" required>
+<button class="go">कनेक्ट करें</button></form></section>
+<main hidden id="desk"><p id="info"></p>
+<section><form id="add">
+<div class="row"><label>काम का प्रकार<select id="kind"><option value="work">AI से नियमित काम</option><option value="watch">वेबसाइट पर बदलाव</option><option value="reel">Instagram Reel का ड्राफ़्ट</option></select></label>
+<label id="every">अगली जाँच<select id="minutes"><option value="15">हर 15 मिनट</option><option value="60" selected>हर घंटे</option><option value="240">हर 4 घंटे</option><option value="1440">सिर्फ़ एक बार</option></select></label></div>
+<label>निर्देश<textarea id="task" required rows="3" maxlength="2400" placeholder="मेरे चैनल के लिए हर घंटे एक नया वीडियो आइडिया और उसकी स्क्रिप्ट लिखो।"></textarea></label>
+<label>सार्वजनिक वेबसाइट<input id="url" type="url" placeholder="https://example.com/" maxlength="2000"></label>
+<p id="hint"></p><button class="go">काम शुरू करें</button>
+</form></section>
+<div class="row"><h2>आपके काम</h2><button id="refresh">अभी देखें</button></div>
+<div id="list"></div></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let token='',busy=false,serial=0,previous='';
+function explain(){
+ const mode=$('kind').value;
+ $('every').hidden=mode==='reel';$('url').required=mode==='watch';
+ $('hint').textContent=mode==='reel'?'एक ड्राफ़्ट बनेगा। वीडियो के खर्च और पोस्ट के लिए आप अलग से मंज़ूरी देंगे।':
+ mode==='watch'?'24 घंटे तक पेज की जाँच। बदला हुआ टेक्स्ट ही मॉडल को जाएगा। लॉगिन वाले पेज नहीं खुलेंगे।':
+ '24 घंटे की अवधि। अपना निर्देश और वैकल्पिक पेज मॉडल को भेजें। नतीजे यहाँ मिलेंगे।';
+}
+$('kind').onchange=explain;explain();
+async function api(path,body){
+ let response=await fetch('/api/jobs'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+ body:body?JSON.stringify(body):undefined,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(16000)});
+ let data=await response.json();
+ if(!response.ok)throw Error(data.error||'सर्वर जाँचें');
+ return data;
+}
+function element(parent,tag,text){
+ let node=document.createElement(tag);node.textContent=text;parent.append(node);return node;
+}
+const date=t=>new Date(t*1000).toLocaleString();
+function show(data){
+ $('info').textContent='मॉडल · '+data.model+'   /   वेबसाइट · '+(data.sites||'कोई होस्ट नहीं जुड़ा');
+ $('login').hidden=true;$('exit').hidden=false;$('desk').hidden=false;
+ if(previous===JSON.stringify(data))return;
+ previous=JSON.stringify(data);
+ let list=$('list');list.replaceChildren();
+ if(!data.jobs.length)element(list,'p','कोई काम शुरू नहीं हुआ।');
+ for(let j of data.jobs){
+  let card=element(list,'article','');
+  element(card,'small',j.kind.toUpperCase()+'   /   '+(j.busy?'RUNNING':j.phase.toUpperCase()));
+  element(card,'h3',j.task);if(j.url)element(card,'p',j.url);
+  element(card,'p',j.note+' · '+j.runs+' प्रयास');
+  if(['plan','rendering','processing'].includes(j.phase)&&!j.busy&&j.due<j.ends)element(card,'p','अगली जाँच · '+date(j.due));
+  element(card,'p','समय सीमा · '+date(j.ends));
+  if(j.result)element(card,'pre',j.result);
+  if(j.events.length>1){
+   let details=element(card,'details','');element(details,'summary','पिछले नतीजे');
+   for(let e of j.events.slice(0,-1).reverse()){element(details,'small',date(e.at));element(details,'pre',e.text);}
+  }
+  if(j.prompt){element(card,'pre',j.prompt);element(card,'pre',j.caption);}
+  if(j.video&&new URL(j.video).protocol==='https:'){
+   let link=element(card,'a','वीडियो देखें ↗');link.target='_blank';link.rel='noreferrer noopener';link.href=j.video;
+  }
+  if(j.post)element(card,'p','Instagram ID · '+j.post);
+  let actions=element(card,'div','');actions.className='row';
+  function action(label,cmd,question,proof){
+   let b=element(actions,'button',label);
+   b.onclick=()=>{if(!question||confirm(question))run(()=>api('/'+j.id+'/'+cmd,{confirm:proof}));};
+  }
+  if(j.phase==='plan'&&!j.busy)action('विराम','pause');
+  if(j.phase==='paused')action('फिर चालू करें','resume');
+  if(j.phase==='draft'){
+   if(data.render)action('वीडियो बनाएं','render','Runway पर एक 5 सेकंड का सशुल्क वीडियो बनाएं?','render');
+   else element(actions,'p','सर्वर पर RUNWAY_KEY चाहिए।');
+  }
+  if(j.phase==='preview'){
+   if(data.account)action('Instagram पर पोस्ट करें','publish','वीडियो और कैप्शन देख लिए? इसे '+data.account+' पर प्रकाशित करें?',data.account);
+   else element(actions,'p','सर्वर पर IG_TOKEN और IG_USER_ID चाहिए।');
+  }
+  if(['expired','published','stopped','review','failed'].includes(j.phase))action('रिकॉर्ड हटाएं','remove','स्थानीय रिकॉर्ड मिटाएँ? यह लाइव पोस्ट नहीं हटाएगा।');
+  else action('रोकें','stop','आगे की कार्रवाई रोकें? पहले भेजा काम जारी रह सकता है।');
+ }
+}
+async function run(fn){
+ if(busy)return;
+ let id=serial;busy=true;$('notice').textContent='';
+ document.querySelectorAll('button').forEach(b=>b.disabled=true);
+ try{
+  if(fn)await fn();
+  let data=await api('');
+  if(serial===id)show(data);
+ }catch(e){$('notice').textContent=e.message;}
+ finally{document.querySelectorAll('button').forEach(b=>b.disabled=false);busy=false;}
+}
+$('sign').onsubmit=e=>{e.preventDefault();token=$('secret').value.trim();$('secret').value='';run();};
+$('add').onsubmit=e=>{e.preventDefault();run(async()=>{
+ await api('',{task:$('task').value,url:$('url').value,kind:$('kind').value,minutes:Number($('minutes').value)});
+ $('task').value='';$('url').value='';
+});};
+$('refresh').onclick=()=>run();
+$('exit').onclick=()=>{serial++;token='';location.reload();};
+setInterval(()=>{if(token&&!document.hidden&&!$('desk').hidden)run();},15000);
+</script></html>

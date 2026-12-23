@@ -1,5 +1,11 @@
 # JARVIS OMEGA ∞
 
+## Jarvis One 3.2 beta
+
+[Download Windows EXE and Android APK](https://github.com/vikassangwal/jarvis-omega-infinity/releases/tag/jarvis-one-v3.2-beta) · [Setup guide in Hindi and source](jarvis-one/README.md)
+
+Android connects directly to your own HTTPS model endpoint. Windows includes a local PC Live companion. Scheduled website checks and writing tasks run on a separate worker. Keep the worker online to continue while your phone is closed. Review the [setup and testing limitations](jarvis-one/README.md) before using a personal account.
+
 > Secure, modular, multimodal, **8 GB RAM–optimized**, 16-agent personal AI operating system.
 
 JARVIS OMEGA ∞ upgrades `jarvis-omega` with defense-in-depth authentication & RBAC, zero-knowledge PII anonymization, fail-closed plugin sandboxing, adaptive 8 GB RAM resource scheduling, a typed 16-specialist agent roster with mandatory Human-in-the-Loop (HITL) safety gates, user-scoped 7-tier memory with export/deletion, Alembic schema migrations, and a React + Three.js 3D Holographic HUD.

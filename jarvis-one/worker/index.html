@@ -20,6 +20,10 @@ button,summary{cursor:pointer}button{background:#24344c;font-weight:600}button:h
 <input id="secret" type="password" autocomplete="off" placeholder="Worker token" required>
 <button class="go">कनेक्ट करें</button></form></section>
 <main hidden id="desk"><p id="info"></p>
+<details><summary>सर्विस और मोबाइल कनेक्शन</summary>
+<section><p id="cloud"></p><p id="providers"></p>
+<div id="speech" hidden><label>ऑडियो से निर्देश · अधिकतम 4 MB<input type="file" id="audio" accept="audio/mpeg,audio/wav,audio/webm,audio/mp4"></label>
+<button id="listen">Groq Whisper को भेजें</button></div></section></details>
 <section><form id="add">
 <div class="row"><label>काम का प्रकार<select id="kind"><option value="work">AI से नियमित काम</option><option value="watch">वेबसाइट पर बदलाव</option><option value="reel">Instagram Reel का ड्राफ़्ट</option></select></label>
 <label id="every">अगली जाँच<select id="minutes"><option value="15">हर 15 मिनट</option><option value="60" selected>हर घंटे</option><option value="240">हर 4 घंटे</option><option value="1440">सिर्फ़ एक बार</option></select></label></div>
@@ -36,7 +40,7 @@ let token='',busy=false,serial=0,previous='';
 function explain(){
  const mode=$('kind').value;
  $('every').hidden=mode==='reel';$('url').required=mode==='watch';
- $('hint').textContent=mode==='reel'?'एक ड्राफ़्ट बनेगा। वीडियो के खर्च और पोस्ट के लिए आप अलग से मंज़ूरी देंगे।':
+ $('hint').textContent=mode==='reel'?'एक ड्राफ़्ट बनेगा। उपलब्ध होने पर वीडियो खोजें या अलग से खर्च मंज़ूर करें। बिना मंज़ूरी पोस्ट नहीं होगी।':
  mode==='watch'?'24 घंटे तक पेज की जाँच। बदला हुआ टेक्स्ट ही मॉडल को जाएगा। लॉगिन वाले पेज नहीं खुलेंगे।':
  '24 घंटे की अवधि। अपना निर्देश और वैकल्पिक पेज मॉडल को भेजें। नतीजे यहाँ मिलेंगे।';
 }
@@ -54,6 +58,9 @@ function element(parent,tag,text){
 const date=t=>new Date(t*1000).toLocaleString();
 function show(data){
  $('info').textContent='मॉडल · '+data.model+'   /   वेबसाइट · '+(data.sites||'कोई होस्ट नहीं जुड़ा');
+ $('cloud').textContent=data.edge?'Cloudflare D1 · मोबाइल पर मेरा AI में पता '+location.origin+'/v1, मॉडल jarvis और अपनी निजी Worker token कुंजी डालें।':'Python · SQLite · स्थानीय PC या स्वयं होस्ट किया सर्वर';
+ $('providers').textContent='कनेक्शन सेट हैं · '+[['Pexels',data.stock],['FFmpeg',data.convert],['R2',data.archive],['Supabase',data.sync],['Groq Whisper',data.speech],['Instagram',data.account],['Runway',data.render]].filter(v=>v[1]).map(v=>v[0]).join(', ')+'. सेवाओं की उपलब्धता उपयोग के समय जाँची जाती है।';
+ $('speech').hidden=!data.speech;
  $('login').hidden=true;$('exit').hidden=false;$('desk').hidden=false;
  if(previous===JSON.stringify(data))return;
  previous=JSON.stringify(data);
@@ -83,9 +90,30 @@ function show(data){
   }
   if(j.phase==='plan'&&!j.busy)action('विराम','pause');
   if(j.phase==='paused')action('फिर चालू करें','resume');
+  if(j.archived||j.synced)element(card,'p',(j.archived?'R2 · '+date(j.archived)+' ':'')+(j.synced?'Supabase · '+date(j.synced):''));
+  if((j.result||j.caption)&&!['expired','stopped','failed','review'].includes(j.phase)&&!j.busy){
+   if(data.archive)action('R2 में कॉपी','save','काम और नतीजे निजी R2 में सहेजें?','save');
+   if(data.sync)action('Supabase में कॉपी','sync','निर्देश और नतीजे Supabase को भेजें?','sync');
+  }
+  if(j.source&&j.source.startsWith('https://www.pexels.com/video/')){
+   let stock=element(card,'a','Pexels · '+j.creator+' का वीडियो देखें ↗');
+   stock.href=j.source;stock.target='_blank';stock.rel='noopener noreferrer';
+   if(data.convert&&j.phase==='draft'){
+    let button=element(actions,'button','FFmpeg · MP4');
+    button.onclick=async()=>{
+     button.disabled=true;
+     try{
+      const reply=await fetch('/api/jobs/'+j.id+'/convert',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({confirm:'convert'}),redirect:'error',signal:AbortSignal.timeout(190000)});
+      if(!reply.ok)throw Error('वीडियो के लिए FFmpeg और सोर्स लिंक जाँचें।');
+      const a=document.createElement('a');a.href=URL.createObjectURL(await reply.blob());a.download='Jarvis-clip.mp4';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+     }catch(e){$('notice').textContent=e.message}finally{button.disabled=false}
+    };
+   }
+  }
   if(j.phase==='draft'){
+   if(data.stock)action('Pexels पर खोजें','stock','ड्राफ़्ट से खोज शब्द Pexels को भेजें?','stock');
    if(data.render)action('वीडियो बनाएं','render','Runway पर एक 5 सेकंड का सशुल्क वीडियो बनाएं?','render');
-   else element(actions,'p','सर्वर पर RUNWAY_KEY चाहिए।');
+   else if(!data.stock)element(actions,'p','वीडियो खोजने के लिए सर्वर पर PEXELS_KEY चाहिए।');
   }
   if(j.phase==='preview'){
    if(data.account)action('Instagram पर पोस्ट करें','publish','वीडियो और कैप्शन देख लिए? इसे '+data.account+' पर प्रकाशित करें?',data.account);
@@ -106,6 +134,16 @@ async function run(fn){
  }catch(e){$('notice').textContent=e.message;}
  finally{document.querySelectorAll('button').forEach(b=>b.disabled=false);busy=false;}
 }
+$('listen').onclick=async()=>{
+ const file=$('audio').files[0];
+ if(!file||file.size>4194304){$('notice').textContent='4 MB तक की ऑडियो फ़ाइल चुनें।';return}
+ $('listen').disabled=true;
+ try{
+  const reply=await fetch('/api/transcribe',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':file.type},body:file,redirect:'error',signal:AbortSignal.timeout(60000)});
+  let data=await reply.json();if(!reply.ok)throw Error(data.error);
+  $('task').value=data.text.slice(0,2400);$('audio').value='';$('task').focus();
+ }catch(e){$('notice').textContent=e.message}finally{$('listen').disabled=false}
+};
 $('sign').onsubmit=e=>{e.preventDefault();token=$('secret').value.trim();$('secret').value='';run();};
 $('add').onsubmit=e=>{e.preventDefault();run(async()=>{
  await api('',{task:$('task').value,url:$('url').value,kind:$('kind').value,minutes:Number($('minutes').value)});

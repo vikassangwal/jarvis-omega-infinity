@@ -11,6 +11,12 @@ import socket
 import sqlite3
 import ssl
 import sys
+import importlib.util
+
+# The desktop client runs Python in isolated mode. Import only the bundled sibling.
+_spec = importlib.util.spec_from_file_location("jarvis_services", Path(__file__).with_name("services.py"))
+services = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(services)
 import threading
 import time
 import urllib.error
@@ -22,7 +28,7 @@ from urllib.robotparser import RobotFileParser
 from uuid import uuid4
 
 env = os.environ.get
-AGENT = "JarvisOne/3.2"
+AGENT = "JarvisOne/3.3"
 RUNWAY = "https://api.dev.runwayml.com/v1"
 IG = "https://graph.instagram.com/v27.0"
 WAIT = {"draft", "preview", "paused", "failed", "review", "published", "stopped", "expired"}
@@ -297,6 +303,29 @@ class Scheduler:
                 raise Problem("Invalid or duplicate action")
             return self.save(dict(j, due=now))
 
+    def service(self, key, action, data):
+        with self.lock:
+            j = self.get(key)
+            check(not j["busy"] and j["ends"] > time.time() and j["phase"] not in
+                  ("expired", "stopped", "review", "failed"), "Job unavailable")
+            check(data.get("confirm") == action and services.capabilities().get(action), "Approval or provider missing")
+            if action in ("convert","stock"):
+                check(j["phase"] == "draft", "Draft required")
+        try:
+            if action == "convert":
+                return services.convert(j)
+            if action == "stock":
+                updates = services.stock(j)
+            else:
+                services.sync_report(j)
+                updates = {"synced":int(time.time())}
+        except Exception:
+            raise Problem("Check service configuration, limits and data") from None
+        with self.lock:
+            current = self.get(key)
+            check(current["phase"] == j["phase"], "Job changed")
+            return self.save(dict(current, **updates))
+
     def tick(self):
         now = int(time.time())
         with self.lock:
@@ -366,10 +395,17 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET" and self.path == "/api/jobs":
             return self.reply(200, dict(jobs=sorted(db.all(), key=lambda j:j["ends"], reverse=True),
                 model=env("MODEL_ID",""), sites=env("SITE_HOSTS",""), render=bool(env("RUNWAY_KEY")),
-                account=env("IG_USER_ID","") if env("IG_TOKEN") else ""))
+                account=env("IG_USER_ID","") if env("IG_TOKEN") else "", **services.capabilities()))
         if self.command == "POST":
             try:
                 length = int(self.headers.get("Content-Length","0"))
+                if self.path == "/api/transcribe":
+                    check(services.capabilities()["speech"] and 0 < length <= 4194304, "Check Groq key and 4 MiB audio limit")
+                    try:
+                        result = services.transcribe(self.rfile.read(length), self.headers.get_content_type())
+                    except Exception:
+                        raise Problem("Groq transcription unavailable") from None
+                    return self.reply(200, {"text":result})
                 check(0 < length <= 16384 and self.headers.get_content_type() == "application/json", "Invalid request")
                 data = json.loads(self.rfile.read(length))
                 check(isinstance(data,dict), "JSON object required")
@@ -377,6 +413,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(201, db.create(data))
                 match = re.fullmatch(r"/api/jobs/([0-9a-f]{32})/([a-z]+)", self.path)
                 if match:
+                    if match[2] in ("sync","stock","convert"):
+                        result = db.service(*match.groups(),data)
+                        if match[2] == "convert":
+                            self.send_response(200)
+                            self.send_header("Content-Type","video/mp4")
+                            self.send_header("Cache-Control","no-store")
+                            self.send_header("Content-Length",str(len(result)))
+                            self.end_headers()
+                            return self.wfile.write(result)
+                        return self.reply(200,result)
                     return self.reply(200, db.action(*match.groups(),data))
             except Problem as e:
                 return self.reply(400, {"error":str(e)})
@@ -403,6 +449,16 @@ def main():
     print("Jarvis Day jobs listening on port", srv.server_port, flush=True)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     stopped = threading.Event()
+    if env("DUCKDNS_SUBDOMAIN") and env("DUCKDNS_TOKEN") and sys.argv[1:] != ["--desktop"]:
+        def update_dns():
+            while not stopped.is_set():
+                try:
+                    if not services.dns_update():
+                        print("DuckDNS rejected update", flush=True)
+                except Exception:
+                    print("DuckDNS unavailable", flush=True)
+                stopped.wait(600)
+        threading.Thread(target=update_dns, daemon=True).start()
     if sys.argv[1:] == ["--desktop"]:
         def monitor():
             try:

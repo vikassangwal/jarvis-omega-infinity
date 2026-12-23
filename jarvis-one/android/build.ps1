@@ -1,8 +1,10 @@
 param([Parameter(Mandatory)][string]$OutputFile,[Parameter(Mandatory)][string]$BuildDir)
 $ErrorActionPreference='Stop'
-$env:JAVA_HOME=(Get-ChildItem "$env:LOCALAPPDATA\Java" -Directory -Filter 'jdk-17*' | Select-Object -First 1).FullName
+if (!(Test-Path "$env:JAVA_HOME\bin\javac.exe")) {
+    $env:JAVA_HOME=(Get-ChildItem "$env:LOCALAPPDATA\Java" -Directory -Filter 'jdk-17*' | Select-Object -First 1).FullName
+}
 $env:Path="$env:JAVA_HOME\bin;"+$env:Path
-$sdk="$env:LOCALAPPDATA\Android\Sdk"
+$sdk=if($env:ANDROID_HOME){$env:ANDROID_HOME}else{"$env:LOCALAPPDATA\Android\Sdk"}
 $bt="$sdk\build-tools\35.0.0"
 $api="$sdk\platforms\android-35\android.jar"
 $base=$PSScriptRoot

@@ -12,8 +12,8 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Jarvis One")]
 [assembly: AssemblyProduct("Jarvis One")]
-[assembly: AssemblyVersion("3.2.0.0")]
-[assembly: AssemblyInformationalVersion("3.2-beta")]
+[assembly: AssemblyVersion("3.3.0.0")]
+[assembly: AssemblyInformationalVersion("3.3-beta")]
 
 sealed class Jarvis : Form {
     const string Fcc = "http://127.0.0.1:8082/v1";
@@ -37,7 +37,7 @@ sealed class Jarvis : Form {
         b.FlatAppearance.BorderSize=0;return b;
     }
     Jarvis(){
-        Text="Jarvis One   •   3.2 Beta"; BackColor=Ink; ForeColor=Color.White;
+        Text="Jarvis One   •   3.3 Beta"; BackColor=Ink; ForeColor=Color.White;
         Font=new Font("Segoe UI",10);AutoScaleMode=AutoScaleMode.Dpi;MinimumSize=new Size(660,590);
         ClientSize=new Size(820,690); StartPosition=FormStartPosition.CenterScreen;
         var grid=new TableLayoutPanel{ColumnCount=4,RowCount=9,Dock=DockStyle.Fill,Padding=new Padding(20,12,20,16)};
@@ -52,7 +52,8 @@ sealed class Jarvis : Form {
         add(Caption("J   /   Jarvis One",19,Teal),0,0,2);add(fresh,2,0,1);
         var desktop=ActionButton("PC Live",false);add(desktop,3,0,1);
         desktop.Click+=(s,e)=>LaunchDesktop();
-        add(Caption("API base",10,Hint),0,1,1);add(server,1,1,3);
+        var choose=ActionButton("API  ▾",false);add(choose,0,1,1);add(server,1,1,3);
+        choose.Click+=(s,e)=>Providers(choose);
         add(Caption("Model ID",10,Hint),0,2,1);add(model,1,2,3);
         key.UseSystemPasswordChar=true;add(Caption("API key",10,Hint),0,3,1);add(key,1,3,3);
         history.ReadOnly=true; history.BackColor=Ink;history.ForeColor=Color.White;
@@ -65,7 +66,7 @@ sealed class Jarvis : Form {
         var jobs=ActionButton("Day jobs ↗",false);add(jobs,2,7,1);
         var local=ActionButton("Run on PC",false);add(local,3,7,1);
         local.Click+=async(s,e)=>await StartLocal(local);
-        add(Caption("Use Day jobs for your server. PC Live and Run on PC require Python on this device.",9,Hint),0,8,4);
+        add(Caption("API ▾ selects a provider. Set your Cloudflare URL below for Day jobs or Jarvis Cloud.",9,Hint),0,8,4);
         jobs.Click+=(s,e)=>{try{Process.Start(new ProcessStartInfo(Endpoint(worker.Text).AbsoluteUri){UseShellExecute=true});}
             catch{state.Text="Check the worker URL and browser settings.";}}; 
         send.Click+=async(s,e)=>await Send();
@@ -85,6 +86,39 @@ sealed class Jarvis : Form {
     }
     Process localJob;
     string localToken="";
+    void Providers(Button button){
+        var menu=new ContextMenuStrip();
+        string[][] choices={
+            new []{"OpenRouter","https://openrouter.ai/api/v1","openrouter/free"},
+            new []{"Groq","https://api.groq.com/openai/v1","openai/gpt-oss-20b"},
+            new []{"Gemini","https://generativelanguage.googleapis.com/v1beta/openai","gemini-3.1-flash-lite"},
+            new []{"Cloudflare AI","https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1","@cf/meta/llama-3.1-8b-instruct-fast"},
+            new []{"Local FCC","http://127.0.0.1:8082/v1","claude-haiku-5-5"},
+            new []{"Jarvis Cloud","", "jarvis"},
+            new []{"Custom HTTPS","",""}
+        };
+        foreach(var item in choices){
+            var choice=item;
+            menu.Items.Add(choice[0],null,(s,e)=>{
+                if(active!=null)return;
+                string url=choice[1];
+                if(choice[0]=="Jarvis Cloud"){
+                    try{
+                        var u=Endpoint(worker.Text);
+                        if(u.Scheme!="https")throw new ArgumentException();
+                        url=u.AbsoluteUri.TrimEnd('/')+"/v1";
+                    }catch{state.Text="Set your HTTPS Cloudflare Worker URL first.";return;}
+                }
+                key.Clear();server.Text=url;model.Text=choice[2];ResetChat();
+                if(url.Contains("ACCOUNT_ID")){server.Focus();server.Select(url.IndexOf("ACCOUNT_ID"),10);}
+                else if(url=="")server.Focus();
+                else key.Focus();
+                state.Text=choice[0]+" · check model and free quota before sending.";
+            });
+        }
+        menu.Closed+=(s,e)=>BeginInvoke(new Action(()=>menu.Dispose()));
+        menu.Show(button,0,button.Height);
+    }
     static string PythonExe(){
         string home=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         foreach(string root in new[]{Path.Combine(home,"Programs","Python"),Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)}){
@@ -100,7 +134,7 @@ sealed class Jarvis : Form {
         string python=PythonExe();
         string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JarvisOne","DayJobs");
         Directory.CreateDirectory(path);
-        foreach(string file in new[]{"day_worker.py","index.html"}){
+        foreach(string file in new[]{"day_worker.py","index.html","services.py"}){
             using(var source=Assembly.GetExecutingAssembly().GetManifestResourceStream(file))
             using(var target=new FileStream(Path.Combine(path,file),FileMode.Create,FileAccess.Write,FileShare.None))
                 source.CopyTo(target);
@@ -276,6 +310,7 @@ sealed class Jarvis : Form {
     void Stop(){if(active!=null)active.Abort();}
     async Task Send(){
         string q=entry.Text.Trim(),name=model.Text.Trim();
+        if(server.Text.Contains("ACCOUNT_ID")){state.Text="Enter a Cloudflare Account ID first.";return;}
         if(active!=null||q.Length==0)return;
         if(name==""){state.Text="Enter a model ID.";return;}
         try{

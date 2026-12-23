@@ -235,7 +235,7 @@ public final class Main extends Activity {
     }
     void menu(){
         String[] labels={"मेरा AI · बिना PC","दिनभर के काम","Earning","Trading · Paper only","PC जोड़ें","PC की स्थिति","फ़ोन के ऐप","GitHub प्रोजेक्ट","Excel कॉपी","भाषा और आवाज़","बोलना रोकें","चैट साफ़ करें","Disconnect","Studio · Offline"};
-        new AlertDialog.Builder(this).setTitle("Jarvis One  ·  3.2 Beta").setItems(labels,(d,i)->{
+        new AlertDialog.Builder(this).setTitle("Jarvis One  ·  3.3 Beta").setItems(labels,(d,i)->{
             if(i<2){connectDirect(i==1);return;}
             i-=2;
             if(i<2){offlineStudio(i==0?"earn":"trade");return;}
@@ -476,7 +476,7 @@ public final class Main extends Activity {
         directBase=directKey=directModel="";turns.clear();
         if(longMic!=null)longMic.stop();
         turnId++;expert="";draft="";interrupt.setVisibility(View.GONE);epoch++;songDeadline=0;pending=null;token="";url="";pin="";send.setEnabled(true);
-        model="";engine.setText("Auto ⌄");hero.setVisibility(View.VISIBLE);suggestions.setVisibility(View.VISIBLE);status.setText("PC जोड़ें  ↗");if(speech!=null)speech.stop();chat.removeAllViews();
+        model="";engine.setText("Auto ⌄");hero.setVisibility(View.VISIBLE);suggestions.setVisibility(View.VISIBLE);status.setText("मेरा AI  ↗");if(speech!=null)speech.stop();chat.removeAllViews();
     }
     void listen(){
         if(speech!=null)speech.stop();
@@ -653,17 +653,37 @@ public final class Main extends Activity {
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(20),dp(8),dp(20),0);
         ScrollView wrap=new ScrollView(this);wrap.addView(form);
         TextView hint=new TextView(this);
-        hint.setText(jobs?"अपनी Jarvis सर्विस का HTTPS पता डालें। सर्वर पर चल रहे काम फ़ोन बंद होने पर भी चलते हैं।":"OpenAI-compatible HTTPS पता और मॉडल ID डालें। सवाल सीधे इसी सर्वर को भेजे जाएँगे। कुंजी सिर्फ़ इस सत्र तक रहेगी।");
+        hint.setText(jobs?"Cloudflare Worker या Jarvis सर्वर का HTTPS पता दें। फ़ोन बंद होने पर भी सर्वर तय समय पर काम करेगा।":"OpenAI-compatible HTTPS पता और मॉडल ID डालें। सवाल सीधे इसी सर्वर को भेजे जाएँगे। कुंजी सिर्फ़ इस सत्र तक रहेगी।");
         form.addView(hint);
         EditText base=field(form,jobs?"https://jobs.example.com":"https://server.example.com/v1",prefs.getString(jobs?"jobs":"api",""),false);
         EditText id=jobs?null:field(form,"Model ID",prefs.getString("model",""),false);
         EditText key=jobs?null:field(form,"API key (optional)","",true);
+        if(!jobs){
+            String[][] providers={{"OpenRouter","https://openrouter.ai/api/v1","openrouter/free"},
+                {"Groq","https://api.groq.com/openai/v1","openai/gpt-oss-20b"},
+                {"Gemini","https://generativelanguage.googleapis.com/v1beta/openai","gemini-3.1-flash-lite"},
+                {"Cloudflare AI","https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1","@cf/meta/llama-3.1-8b-instruct-fast"}};
+            Button presets=new Button(this);presets.setText("AI सर्वर चुनें  ▾");presets.setAllCaps(false);
+            form.addView(presets,2);
+            presets.setOnClickListener(unused->new AlertDialog.Builder(this).setTitle("अपना खाता चुनें · मुफ़्त उपयोग सीमित है")
+                .setItems(new String[]{"OpenRouter","Groq","Gemini","Cloudflare AI","अपना HTTPS सर्वर"},(picker,position)->{
+                    String[] selected=position<providers.length?providers[position]:new String[]{"Custom","",""};
+                    key.setText("");base.setText(selected[1]);id.setText(selected[2]);presets.setText(selected[0]+" ▾");
+                    if(position==3){base.requestFocus();base.setSelection(selected[1].indexOf("ACCOUNT_ID"),selected[1].indexOf("ACCOUNT_ID")+10);}
+                }).show());
+            base.addTextChangedListener(new android.text.TextWatcher(){
+                public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+                public void onTextChanged(CharSequence s,int start,int before,int count){if(key.length()>0)key.setText("");}
+                public void afterTextChanged(android.text.Editable s){}
+            });
+        }
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(jobs?"दिनभर के काम":"मेरा AI · बिना PC").setView(wrap)
             .setNegativeButton("बंद करें",null).setPositiveButton(jobs?"खोलें":"जोड़ें",null).create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             try{
                 String target=httpsBase(base.getText().toString());
+                if(target.contains("ACCOUNT_ID")){base.setError("Cloudflare Account ID डालें");return;}
                 if(jobs){
                     startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(target)));
                     prefs.edit().putString("jobs",target).apply();

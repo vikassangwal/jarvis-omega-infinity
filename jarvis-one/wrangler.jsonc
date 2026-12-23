@@ -1,0 +1,36 @@
+{
+  "name": "jarvis-one-day-jobs",
+  "main": "cloud/worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "ai": {
+    "binding": "AI"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "jarvis-one-tasks"
+    }
+  ],
+  "rules": [
+    {
+      "type": "Text",
+      "globs": [
+        "**/*.html"
+      ],
+      "fallthrough": true
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "*/5 * * * *"
+    ]
+  },
+  "vars": {
+    "SITE_HOSTS": "www.python.org"
+  },
+  "observability": {
+    "enabled": false
+  }
+}

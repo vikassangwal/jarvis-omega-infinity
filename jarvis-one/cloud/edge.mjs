@@ -81,7 +81,7 @@ async function generate(env,messages){
  }
  const u=new URL(env.MODEL_BASE);
  need(u.protocol==='https:'&&!u.search&&!u.hash&&!u.username&&!u.password&&env.MODEL_ID,'Invalid external model configuration');
- const res=await fetch(u.href.replace(/\/+$/,'')+'/chat/completions',{method:'POST',redirect:'error',
+ const res=await fetch(u.href.replace(/\/+$/,'')+'/chat/completions',{method:'POST',redirect:'manual',
   headers:{'content-type':'application/json',...(env.MODEL_KEY?{authorization:'Bearer '+env.MODEL_KEY}:{})},
   body:JSON.stringify({model,messages,stream:false}),signal:AbortSignal.timeout(55000)});
  need(res.ok,'Model HTTP '+res.status);
@@ -176,7 +176,7 @@ async function act(env,id,cmd,p){
    need(env.SUPABASE_URL&&env.SUPABASE_KEY,'Configure Supabase');
    const u=new URL(env.SUPABASE_URL);
    need(u.protocol==='https:'&&u.hostname.endsWith('.supabase.co')&&!u.port&&!u.username&&!u.password,'Invalid Supabase URL');
-   const res=await fetch(u.origin+'/rest/v1/jarvis_reports?on_conflict=id',{method:'POST',redirect:'error',headers:{
+   const res=await fetch(u.origin+'/rest/v1/jarvis_reports?on_conflict=id',{method:'POST',redirect:'manual',headers:{
     apikey:env.SUPABASE_KEY,'content-type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal',
     ...(env.SUPABASE_KEY.startsWith('eyJ')?{Authorization:'Bearer '+env.SUPABASE_KEY}:{})},
     body:JSON.stringify({id:j.id,report:{task:j.task,result:j.result||j.caption,events:j.events,at:now()}})});
@@ -184,7 +184,7 @@ async function act(env,id,cmd,p){
   }else if(cmd==='stock'&&j.phase==='draft'&&p.confirm==='stock'){
    need(env.PEXELS_KEY,'Add PEXELS_KEY');
    const q=new URLSearchParams({query:j.prompt.slice(0,100),orientation:'portrait',per_page:'5'});
-   const resp=await fetch('https://api.pexels.com/v1/videos/search?'+q,{headers:{Authorization:env.PEXELS_KEY},redirect:'error'});
+   const resp=await fetch('https://api.pexels.com/v1/videos/search?'+q,{headers:{Authorization:env.PEXELS_KEY},redirect:'manual'});
    need(resp.ok,'Pexels HTTP '+resp.status);
    const data=JSON.parse(await readBody(resp,262144));
    const video=data.videos?.find(v=>v.url?.startsWith('https://www.pexels.com/video/'));
@@ -214,7 +214,7 @@ export async function handle(req,env,ctx,html){
    need(Object.hasOwn(types,mime)&&Number(req.headers.get('content-length'))>0&&Number(req.headers.get('content-length'))<=4194304,'Audio limit 4 MiB');
    const audio=await req.blob();need(audio.size<=4194304,'Audio too large');
    const form=new FormData();form.append('file',audio,'speech.'+types[mime]);form.append('model','whisper-large-v3-turbo');
-   const reply=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+env.GROQ_KEY},body:form,redirect:'error'});
+   const reply=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+env.GROQ_KEY},body:form,redirect:'manual'});
    need(reply.ok,'Whisper HTTP '+reply.status);
    return json({text:JSON.parse(await readBody(reply,65536)).text});
   }

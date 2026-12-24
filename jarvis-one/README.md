@@ -1,12 +1,12 @@
-# Jarvis One 3.3 Beta
+# Jarvis One 3.3.1 Beta
 
-[Android APK और Windows EXE](https://github.com/vikassangwal/jarvis-omega-infinity/releases/tag/jarvis-one-v3.3-beta) · [पहले संस्करण का विस्तृत सेटअप](SETUP-3.2.md)
+[Android APK और Windows EXE](https://github.com/vikassangwal/jarvis-omega-infinity/releases/tag/jarvis-one-v3.3.1-beta) · [पहले संस्करण का विस्तृत सेटअप](SETUP-3.2.md)
 
 ## फ़ोन पर चैट
 
 ⋮ → मेरा AI · बिना PC → AI सर्वर चुनें। अपने HTTPS सर्वर या OpenRouter, Groq, Gemini और Cloudflare Workers AI में से किसी एक को चुनें। पता और मॉडल ID बदल सकते हैं। नया पता डालने पर कुंजी साफ़ होती है। सीधे Workers AI API के लिए ACCOUNT_ID बदलें और केवल अपने निजी खाते की सीमित कुंजी इस्तेमाल करें। नीचे की Jarvis Cloud सेवा के लिए अपना HTTPS सर्वर चुनें। Worker का पता और अंत में /v1 लगाएँ। मॉडल ID **jarvis** है और API key आपकी अपनी WORKER_TOKEN है। Worker के लिए Cloudflare का एडमिन टोकन इस्तेमाल न करें।
 
-Windows में API मेन्यू से सर्वर चुनें। Jarvis Cloud के लिए पहले नीचे Worker URL भरें। चैट .NET Framework 4.8 से चलती है। PC Live और Run on PC के लिए Python और संबंधित पैकेज चाहिए। EXE में Windows PC डैशबोर्ड, Python कोड और OCR शामिल हैं। EXE पर Authenticode हस्ताक्षर नहीं है। Windows पर पहले से मौजूद PC Live 3.2 इंस्टॉलेशन इसी इंटरफेस के साथ चलता है।
+Windows 3.3.1 में API → Check FCC एक नमूना गणित प्रश्न को स्थानीय गेटवे के अधिकतम तीन मॉडलों से जाँचता है। आपकी बातचीत जाँच के लिए नहीं भेजी जाती। सही जवाब के बाद आप मॉडल बदलना चुन सकते हैं। Android के लिए पहले से हस्ताक्षरित 3.3 APK शामिल है। Windows में API मेन्यू से सर्वर चुनें। Jarvis Cloud के लिए पहले नीचे Worker URL भरें। चैट .NET Framework 4.8 से चलती है। PC Live और Run on PC के लिए Python और संबंधित पैकेज चाहिए। EXE में Windows PC डैशबोर्ड, Python कोड और OCR शामिल हैं। EXE पर Authenticode हस्ताक्षर नहीं है। Windows पर पहले से मौजूद PC Live 3.2 इंस्टॉलेशन इसी इंटरफेस के साथ चलता है।
 
 ## PC से स्वतंत्र Cloudflare Free सेवा
 

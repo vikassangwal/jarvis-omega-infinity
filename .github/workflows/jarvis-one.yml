@@ -58,7 +58,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path build | Out-Null
-          ./windows/build.ps1 -OutputFile "$PWD/build/Jarvis-One-3.3-beta.exe"
+          ./windows/build.ps1 -OutputFile "$PWD/build/Jarvis-One-3.3.1-beta.exe"
       - name: Android compile and signature check using disposable CI signing key
         shell: pwsh
         run: |
@@ -69,6 +69,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Jarvis-Windows
-          path: jarvis-one/build/Jarvis-One-3.3-beta.exe
+          path: jarvis-one/build/Jarvis-One-3.3.1-beta.exe
           retention-days: 7
           if-no-files-found: error

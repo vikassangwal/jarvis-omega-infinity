@@ -12,12 +12,12 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Jarvis One")]
 [assembly: AssemblyProduct("Jarvis One")]
-[assembly: AssemblyVersion("3.3.0.0")]
-[assembly: AssemblyInformationalVersion("3.3-beta")]
+[assembly: AssemblyVersion("3.3.1.0")]
+[assembly: AssemblyInformationalVersion("3.3.1-beta")]
 
 sealed class Jarvis : Form {
     const string Fcc = "http://127.0.0.1:8082/v1";
-    const string DefaultModel = "claude-haiku-5-5";
+    const string DefaultModel = "claude-3-freecc-no-thinking/nvidia_nim/poolside/laguna-xs-2.1";
     static readonly Color Ink=Color.FromArgb(13,18,29), PanelBg=Color.FromArgb(27,36,53),
         Teal=Color.FromArgb(105,237,208), Hint=Color.FromArgb(170,192,218);
     readonly TextBox server=Box(Fcc), model=Box(DefaultModel), key=Box(""), entry=Box(""), worker=Box("http://127.0.0.1:8787");
@@ -37,7 +37,7 @@ sealed class Jarvis : Form {
         b.FlatAppearance.BorderSize=0;return b;
     }
     Jarvis(){
-        Text="Jarvis One   •   3.3 Beta"; BackColor=Ink; ForeColor=Color.White;
+        Text="Jarvis One   •   3.3.1 Beta"; BackColor=Ink; ForeColor=Color.White;
         Font=new Font("Segoe UI",10);AutoScaleMode=AutoScaleMode.Dpi;MinimumSize=new Size(660,590);
         ClientSize=new Size(820,690); StartPosition=FormStartPosition.CenterScreen;
         var grid=new TableLayoutPanel{ColumnCount=4,RowCount=9,Dock=DockStyle.Fill,Padding=new Padding(20,12,20,16)};
@@ -86,6 +86,32 @@ sealed class Jarvis : Form {
     }
     Process localJob;
     string localToken="";
+    async Task CheckFcc(Button source){
+        if(active!=null)return;
+        string oldServer=server.Text, oldModel=model.Text;
+        string[] candidates={DefaultModel,"claude-haiku-5-5","claude-3-freecc-no-thinking/nvidia_nim/nvidia/nemotron-3.5-bolt-e4b"};
+        string selected=null;
+        source.Enabled=false;
+        try{
+            foreach(string id in candidates){
+                if(server.Text!=oldServer||model.Text!=oldModel||active!=null||IsDisposed)return;
+                state.Text="Checking a sample question on FCC · "+id;
+                var request=Request(Fcc,"");request.Timeout=14000;request.ReadWriteTimeout=14000;
+                try{
+                    var sample=new List<Dictionary<string,string>>{Message("user","Return only the digits for 17+25.")};
+                    string answer=await Task.Run(()=>Reply(request,id,sample));
+                    if(System.Text.RegularExpressions.Regex.IsMatch(answer,@"(?<!\d)42(?!\d)")){selected=id;break;}
+                }catch(WebException e){if(e.Response!=null)e.Response.Close();}
+                catch(Exception){continue;}
+            }
+            if(IsDisposed||server.Text!=oldServer||model.Text!=oldModel||active!=null)return;
+            if(selected==null){state.Text="No FCC model passed. Check the local gateway or use an HTTPS provider.";return;}
+            if(MessageBox.Show("FCC answered the test question. Use "+selected+" for this chat? Switching models clears chat context and the current key.",Text,MessageBoxButtons.YesNo)==DialogResult.Yes){
+                key.Clear();server.Text=Fcc;model.Text=selected;
+                state.Text="FCC verified · "+selected;
+            }
+        }finally{if(!IsDisposed)source.Enabled=true;}
+    }
     void Providers(Button button){
         var menu=new ContextMenuStrip();
         string[][] choices={
@@ -93,7 +119,7 @@ sealed class Jarvis : Form {
             new []{"Groq","https://api.groq.com/openai/v1","openai/gpt-oss-20b"},
             new []{"Gemini","https://generativelanguage.googleapis.com/v1beta/openai","gemini-3.1-flash-lite"},
             new []{"Cloudflare AI","https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1","@cf/meta/llama-3.1-8b-instruct-fast"},
-            new []{"Local FCC","http://127.0.0.1:8082/v1","claude-haiku-5-5"},
+            new []{"Local FCC",Fcc,DefaultModel},
             new []{"Jarvis Cloud","", "jarvis"},
             new []{"Custom HTTPS","",""}
         };
@@ -116,7 +142,8 @@ sealed class Jarvis : Form {
                 state.Text=choice[0]+" · check model and free quota before sending.";
             });
         }
-        menu.Closed+=(s,e)=>BeginInvoke(new Action(()=>menu.Dispose()));
+        menu.Items.Add("Check FCC · sample question",null,async(s,e)=>await CheckFcc(button));
+        menu.Closed+=(s,e)=>{if(!IsDisposed)BeginInvoke(new Action(()=>menu.Dispose()));};
         menu.Show(button,0,button.Height);
     }
     static string PythonExe(){
@@ -326,7 +353,7 @@ sealed class Jarvis : Form {
             state.Text="Reply received · "+name;
         }catch(WebException ex){
             using(var response=ex.Response as HttpWebResponse){
-                state.Text=response!=null?"HTTP "+(int)response.StatusCode+" · Check API base, key and model.":"Request stopped · "+ex.Status;
+                state.Text=response!=null?"HTTP "+(int)response.StatusCode+" · Check model and key. For local FCC choose API > Check FCC.":"Request stopped · "+ex.Status;
             }
         }catch(ArgumentException){state.Text="Check URL or API key. Remote servers require HTTPS.";}
         catch{state.Text="Invalid reply. Expected OpenAI-compatible chat completions.";}

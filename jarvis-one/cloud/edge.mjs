@@ -63,8 +63,9 @@ async function pageText(address,env){
  let text='';
  if(/^text\/plain/i.test(response.headers.get('content-type')))text=raw;
  else{
-  const stream=new HTMLRewriter().on('script,style,noscript,template',{element(node){node.remove()}})
-    .transform(new Response(raw));
+  const cleaner=new HTMLRewriter();
+  for(const tag of ['script','style','noscript','template'])cleaner.on(tag,{element(node){node.remove()}});
+  const stream=cleaner.transform(new Response(raw));
   const visible=new HTMLRewriter().onDocument({text(node){text+=node.text+(node.lastInTextNode?' ':'')}}).transform(stream);
   await visible.arrayBuffer();
  }
@@ -125,7 +126,7 @@ async function aiStep(env,j){
 export async function tick(env,id){
  const j=await row(env,id);
  if(j.due>now()||j.phase!=='plan')return;
- if(j.ends<=now()){j.phase='expired';j.note='24 hours completed';j.busy=false;await save(env,j);return}
+ if(j.ends<=now()){j.phase='expired';j.note='24 hours completed';j.busy=false;j.due=2147483647;await save(env,j);return}
  // Compare-and-swap and a bounded lease keep overlapping triggers from doing the same work.
  j.busy=true;j.due=now()+240;
  if(!await save(env,j))return;

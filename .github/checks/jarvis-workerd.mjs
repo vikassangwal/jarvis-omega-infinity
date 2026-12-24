@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto';
 
 // Exercise workerd, D1 and HTMLRewriter. Only external provider responses use fixtures.
 const text=file=>readFileSync(file,'utf8');
-const source=text('cloud/edge.mjs').replaceAll('export async function','async function')
+const source=text('cloud/edge.mjs').replace('j.note=e instanceof Invalid', 'console.error(String(e));j.note=e instanceof Invalid').replaceAll('export async function','async function')
   + '\nconst html='+JSON.stringify(text('worker/index.html'))+';\n'
   + text('cloud/worker.mjs').replace(/^import .*$/gm,'');
 const token=randomUUID();

@@ -14,7 +14,7 @@ anyio==4.16.0
 httpx==0.29.0
 httpcore==1.0.9
 aiohttp==3.14.5
-requests==2.32.3
+requests==2.33.0
 websockets==17.4
 python-multipart==0.0.34
 
@@ -27,7 +27,7 @@ GPUtil==1.4.0
 numpy==1.26.4
 pandas==2.2.3
 beautifulsoup4==4.12.3
-Pillow==10.2.0
+Pillow==13.0.0
 
 # Audio & Speech (Edge-TTS + CPU/Optional STT)
 soundfile==0.13.1
@@ -46,15 +46,15 @@ pvporcupine==3.0.5
 opencv-python==4.11.0.86
 mediapipe==0.10.21
 ultralytics==8.3.85
-torch==2.2.2
+torch==2.13.0
 torchvision==0.17.2
 deepface==0.0.93
 facenet-pytorch==2.6.0
 
 # Memory, Vector & Graph Stores
-chromadb==0.6.3
-mem0ai==0.1.54
-sentence-transformers==3.4.1
+chromadb==1.5.9
+mem0ai==2.0.18
+sentence-transformers==5.6.0
 neo4j==5.28.1
 neo4j-graphrag==1.5.0
 

@@ -66,17 +66,21 @@ sealed class Jarvis : Form {
         var jobs=ActionButton("Day jobs ↗",false);add(jobs,2,7,1);
         var local=ActionButton("Run on PC",false);add(local,3,7,1);
         local.Click+=async(s,e)=>await StartLocal(local);
-        add(Caption("API ▾ selects a provider. Set your Cloudflare URL below for Day jobs or Jarvis Cloud.",9,Hint),0,8,4);
+        add(Caption("Use your ChatGPT login for a local manager. Keep Jarvis running.",9,Hint),0,8,2);
+        var manage=ActionButton("ChatGPT Manager",false);add(manage,2,8,2);
+        manage.Click+=async(s,e)=>await ChatManager(manage);
         jobs.Click+=(s,e)=>{try{Process.Start(new ProcessStartInfo(Endpoint(worker.Text).AbsoluteUri){UseShellExecute=true});}
             catch{state.Text="Check the worker URL and browser settings.";}}; 
         send.Click+=async(s,e)=>await Send();
         entry.KeyDown+=async(s,e)=>{if(e.KeyCode==Keys.Enter&&!e.Shift){e.SuppressKeyPress=true;await Send();}};
         cancel.Enabled=false;cancel.Click+=(s,e)=>Stop();
         FormClosing+=(s,e)=>{
+            if(managerJob!=null&&!managerJob.HasExited&&e.CloseReason==CloseReason.UserClosing&&MessageBox.Show("Closing Jarvis stops the ChatGPT manager. Close?",Text,MessageBoxButtons.YesNo)!=DialogResult.Yes){e.Cancel=true;return;}
             if(localJob!=null&&!localJob.HasExited){
                 if(e.CloseReason==CloseReason.UserClosing&&MessageBox.Show("Local jobs will pause. Close Jarvis?",Text,MessageBoxButtons.YesNo)!=DialogResult.Yes){e.Cancel=true;return;}
                 localJob.StandardInput.Close();
             }
+            if(managerJob!=null&&!managerJob.HasExited)managerJob.StandardInput.Close();
             Stop();
         };
         fresh.Click+=(s,e)=>ResetChat();
@@ -156,17 +160,17 @@ sealed class Jarvis : Form {
         }
         throw new FileNotFoundException("Python 3.10+ not found");
     }
-    static Process LocalProcess(string api,string id,string key,string sites,string secret,bool test){
+    static Process LocalProcess(string api,string id,string key,string sites,string secret,bool test,bool manager=false){
         if(String.IsNullOrWhiteSpace(id))throw new ArgumentException();
         string python=PythonExe();
-        string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JarvisOne","DayJobs");
+        string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JarvisOne",manager?"LocalManager":"DayJobs");
         Directory.CreateDirectory(path);
-        foreach(string file in new[]{"day_worker.py","index.html","services.py"}){
+        foreach(string file in new[]{"day_worker.py","index.html","services.py","manager.py"}){
             using(var source=Assembly.GetExecutingAssembly().GetManifestResourceStream(file))
             using(var target=new FileStream(Path.Combine(path,file),FileMode.Create,FileAccess.Write,FileShare.None))
                 source.CopyTo(target);
         }
-        var start=new ProcessStartInfo(python,"-I -B day_worker.py --desktop"){
+        var start=new ProcessStartInfo(python,manager?"-I -B day_worker.py --chatgpt-desktop":"-I -B day_worker.py --desktop"){
             UseShellExecute=false,WorkingDirectory=path,CreateNoWindow=true,
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
         var vars=start.EnvironmentVariables;
@@ -178,6 +182,45 @@ sealed class Jarvis : Form {
         var proc=Process.Start(start);
         proc.ErrorDataReceived+=(sender,e)=>{};proc.BeginErrorReadLine();
         return proc;
+    }
+    Process managerJob;
+    async Task ChatManager(Button button){
+        if(managerJob!=null&&!managerJob.HasExited){
+            if(MessageBox.Show("Stop the ChatGPT manager? The current request may finish.",Text,MessageBoxButtons.YesNo)==DialogResult.Yes){
+                managerJob.StandardInput.Close();
+                state.Text="Stopping manager after the current request.";
+            }
+            return;
+        }
+        using(var dialog=new Form{Text="ChatGPT Manager",ClientSize=new Size(550,212),Font=Font,BackColor=Ink,ForeColor=Color.White,StartPosition=FormStartPosition.CenterParent,MinimizeBox=false,MaximizeBox=false}){
+            var stack=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(12),RowCount=3,ColumnCount=1};
+            dialog.Controls.Add(stack);
+            stack.RowStyles.Add(new RowStyle(SizeType.Percent,100));stack.RowStyles.Add(new RowStyle(SizeType.Absolute,42));stack.RowStyles.Add(new RowStyle(SizeType.Absolute,42));
+            stack.Controls.Add(Caption("Use your local Codex sign-in. Goals and selected page text go to ChatGPT. Previous jobs can resume. Keep this PC and Jarvis open. Enter permitted public website hosts, separated by commas, or leave blank.",10,Hint),0,0);
+            var field=Box("");stack.Controls.Add(field,0,1);
+            var go=ActionButton("Start with ChatGPT login",true);stack.Controls.Add(go,0,2);
+            go.DialogResult=DialogResult.OK;dialog.AcceptButton=go;
+            if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+            try{
+                button.Enabled=false;
+                state.Text="Checking local ChatGPT sign-in…";
+                managerJob=LocalProcess(Fcc,"ChatGPT","",""+field.Text.Trim(),Secret(),false,true);
+                var job=managerJob;
+                var line=await job.StandardOutput.ReadLineAsync();
+                if(line==null||!line.StartsWith("Jarvis Day jobs listening on port ")){
+                    state.Text="Install the Codex CLI and sign in with ChatGPT first.";return;
+                }
+                button.Text="Stop manager";
+                state.Text="Manager runs while Jarvis is open · see browser";
+                button.Enabled=true;
+                await Task.Run(()=>job.WaitForExit());
+                if(!IsDisposed){
+                    button.Text="ChatGPT";
+                    state.Text="Manager stopped. Saved jobs can resume on restart.";
+                }
+            }catch{if(!IsDisposed)state.Text="Check disk, Codex sign-in and Python 3.10+.";}
+            finally{if(!IsDisposed)button.Enabled=true;}
+        }
     }
     static string Secret(){
         byte[] bytes=new byte[32];

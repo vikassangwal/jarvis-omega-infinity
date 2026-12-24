@@ -4,7 +4,7 @@
 
 [Download Windows EXE and Android APK](https://github.com/vikassangwal/jarvis-omega-infinity/releases/tag/jarvis-one-v3.3.1-beta) · [Setup guide in Hindi and source](jarvis-one/README.md)
 
-Android connects directly to your own HTTPS model endpoint. Windows includes a local PC Live companion. Run scheduled website checks on your own Cloudflare Worker or Python server. Keep the worker online to continue while your phone is closed. Review the [setup and testing limitations](jarvis-one/README.md) before using a personal account.
+Windows also offers a single local manager via a signed-in ChatGPT Codex CLI. Android connects directly to your own HTTPS model endpoint. Windows includes a local PC Live companion. Run scheduled website checks on your own Cloudflare Worker or Python server. Keep the worker online to continue while your phone is closed. Review the [setup and testing limitations](jarvis-one/README.md) before using a personal account.
 
 > Secure, modular, multimodal, **8 GB RAM–optimized**, 16-agent personal AI operating system.
 

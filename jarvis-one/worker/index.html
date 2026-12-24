@@ -37,10 +37,11 @@ button,summary{cursor:pointer}button{background:#24344c;font-weight:600}button:h
 'use strict';
 const $=id=>document.getElementById(id);
 let token='',busy=false,serial=0,previous='';
+let managing=false;
 function explain(){
  const mode=$('kind').value;
  $('every').hidden=mode==='reel';$('url').required=mode==='watch';
- $('hint').textContent=mode==='reel'?'एक ड्राफ़्ट बनेगा। उपलब्ध होने पर वीडियो खोजें या अलग से खर्च मंज़ूर करें। बिना मंज़ूरी पोस्ट नहीं होगी।':
+ $('hint').textContent=managing&&mode==='work'?'एक लक्ष्य बताइए। ChatGPT अगला कदम चुनेगा और Jarvis उसके अनुसार पेज पढ़ेगा या ड्राफ़्ट बनाएगा। चुना अंतराल न्यूनतम है।':mode==='reel'?'एक ड्राफ़्ट बनेगा। उपलब्ध होने पर वीडियो खोजें या अलग से खर्च मंज़ूर करें। बिना मंज़ूरी पोस्ट नहीं होगी।':
  mode==='watch'?'24 घंटे तक पेज की जाँच। बदला हुआ टेक्स्ट ही मॉडल को जाएगा। लॉगिन वाले पेज नहीं खुलेंगे।':
  '24 घंटे की अवधि। अपना निर्देश और वैकल्पिक पेज मॉडल को भेजें। नतीजे यहाँ मिलेंगे।';
 }
@@ -57,8 +58,19 @@ function element(parent,tag,text){
 }
 const date=t=>new Date(t*1000).toLocaleString();
 function show(data){
+ managing=!!data.manager;
+ if(managing){
+  $('kind').options[0].textContent='ChatGPT मैनेजर · Jarvis काम करेगा';
+  $('task').placeholder='उदाहरण — दिए गए पेज की हर घंटे जाँच करो और बदलाव का हिंदी में सार लिखो।';
+  $('exit').textContent='डैशबोर्ड बंद करें';
+  explain();
+ }
  $('info').textContent='मॉडल · '+data.model+'   /   वेबसाइट · '+(data.sites||'कोई होस्ट नहीं जुड़ा');
  $('cloud').textContent=data.edge?'Cloudflare D1 · मोबाइल पर मेरा AI में पता '+location.origin+'/v1, मॉडल jarvis और अपनी निजी Worker token कुंजी डालें।':'Python · SQLite · स्थानीय PC या स्वयं होस्ट किया सर्वर';
+ if(managing){
+  $('cloud').textContent='ChatGPT का मौजूदा लॉगिन इस्तेमाल होगा। निर्देश और चुने हुए पेज का टेक्स्ट उसी खाते को भेजा जाएगा। काम रोकने के लिए रोकें दबाएँ।';
+  if(data.temporary)$('info').textContent+=' · डिस्क भरी है। विंडो बंद करने पर ये काम मिट जाएँगे।';
+ }
  $('providers').textContent='कनेक्शन सेट हैं · '+[['Pexels',data.stock],['FFmpeg',data.convert],['R2',data.archive],['Supabase',data.sync],['Groq Whisper',data.speech],['Instagram',data.account],['Runway',data.render]].filter(v=>v[1]).map(v=>v[0]).join(', ')+'. सेवाओं की उपलब्धता उपयोग के समय जाँची जाती है।';
  $('speech').hidden=!data.speech;
  $('login').hidden=true;$('exit').hidden=false;$('desk').hidden=false;
@@ -73,6 +85,9 @@ function show(data){
   element(card,'p',j.note+' · '+j.runs+' प्रयास');
   if(['plan','rendering','processing'].includes(j.phase)&&!j.busy&&j.due<j.ends)element(card,'p','अगली जाँच · '+date(j.due));
   element(card,'p','समय सीमा · '+date(j.ends));
+  if(j.plan)element(card,'p','योजना · '+j.plan);
+  if(j.instruction)element(card,'p','कदम · '+j.instruction);
+  if(j.phase==='finished')element(card,'b','काम पूरा हुआ');
   if(j.result)element(card,'pre',j.result);
   if(j.events.length>1){
    let details=element(card,'details','');element(details,'summary','पिछले नतीजे');
@@ -119,7 +134,7 @@ function show(data){
    if(data.account)action('Instagram पर पोस्ट करें','publish','वीडियो और कैप्शन देख लिए? इसे '+data.account+' पर प्रकाशित करें?',data.account);
    else element(actions,'p','सर्वर पर IG_TOKEN और IG_USER_ID चाहिए।');
   }
-  if(['expired','published','stopped','review','failed'].includes(j.phase))action('रिकॉर्ड हटाएं','remove','स्थानीय रिकॉर्ड मिटाएँ? यह लाइव पोस्ट नहीं हटाएगा।');
+  if(['expired','finished','published','stopped','review','failed'].includes(j.phase))action('रिकॉर्ड हटाएं','remove','स्थानीय रिकॉर्ड मिटाएँ? यह लाइव पोस्ट नहीं हटाएगा।');
   else action('रोकें','stop','आगे की कार्रवाई रोकें? पहले भेजा काम जारी रह सकता है।');
  }
 }
@@ -151,5 +166,15 @@ $('add').onsubmit=e=>{e.preventDefault();run(async()=>{
 });};
 $('refresh').onclick=()=>run();
 $('exit').onclick=()=>{serial++;token='';location.reload();};
+async function openLocal(){
+ if(location.hostname!=='127.0.0.1'||!location.hash.startsWith('#open='))return;
+ const code=location.hash.slice(6);history.replaceState({},'',location.pathname);
+ try{
+   const r=await fetch('/api/open',{method:'POST',headers:{'X-Jarvis-Launch':code},cache:'no-store',redirect:'error'});
+   const data=await r.json();if(!r.ok)throw Error(data.error);
+   token=data.token;await run();
+ }catch(e){$('notice').textContent=e.message}
+}
+openLocal();
 setInterval(()=>{if(token&&!document.hidden&&!$('desk').hidden)run();},15000);
 </script></html>

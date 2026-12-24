@@ -11,6 +11,8 @@ import socket
 import sqlite3
 import ssl
 import sys
+import secrets
+import shutil
 import importlib.util
 
 # The desktop client runs Python in isolated mode. Import only the bundled sibling.
@@ -27,6 +29,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.robotparser import RobotFileParser
 from uuid import uuid4
 
+desktop_manager = None
 env = os.environ.get
 AGENT = "JarvisOne/3.3"
 RUNWAY = "https://api.dev.runwayml.com/v1"
@@ -166,6 +169,8 @@ def ask(task, text, previous, reel=False):
                  "English for a 5 second vertical video) and caption (original caption in the user's language).")
     payload = {"task": task, "page": text[:16000], "previous": previous[:4000],
                "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    if desktop_manager:
+        return desktop_manager.answer(role,payload)
     result = api(base + "/chat/completions", env("MODEL_KEY", ""), {
         "model": env("MODEL_ID"), "stream": False,
         "messages": [{"role": "system", "content": role},
@@ -278,12 +283,12 @@ class Scheduler:
             phase = j["phase"]
             now = int(time.time())
             if command == "remove":
-                check(phase in ("stopped", "expired", "failed", "review", "published"), "Stop the job first")
+                check(phase in ("stopped", "finished", "expired", "failed", "review", "published"), "Stop the job first")
                 with self.db:
                     self.db.execute("DELETE FROM jobs WHERE id=?", (job_id,))
                 return {"removed": True}
             if command == "stop":
-                check(phase not in ("published","review","expired","failed"), "Already finished")
+                check(phase not in ("published","review","expired","failed","finished"), "Already finished")
                 check(not j["busy"] or phase not in WRITES, "Wait for the submitted request to finish")
                 j.update(phase="stopped", busy=False, note="Stopped. Existing provider work may continue.")
                 return self.save(j)
@@ -326,12 +331,12 @@ class Scheduler:
             check(current["phase"] == j["phase"], "Job changed")
             return self.save(dict(current, **updates))
 
-    def tick(self):
+    def tick(self, alive=lambda:True):
         now = int(time.time())
         with self.lock:
             available = []
             for j in self.all():
-                if j["busy"] or j["phase"] in ("review","failed","published","stopped","expired"):
+                if j["busy"] or j["phase"] in ("review","failed","published","stopped","expired","finished"):
                     continue
                 if j["ends"] <= now:
                     self.save(dict(j, phase="expired", note="24 hours completed"))
@@ -343,13 +348,26 @@ class Scheduler:
             # Persist the claim before touching any external provider.
             self.save(dict(j, busy=True))
         try:
-            updates, delay = step(j)
+            if desktop_manager and j["kind"]=="work":
+                def keep_running():
+                    with self.lock:
+                        try:
+                            return alive() and self.get(j["id"])["busy"]
+                        except Problem:
+                            return False
+                updates, delay = desktop_manager.manage(j,web_text,keep_running)
+            else:
+                updates, delay = step(j)
             j.update(updates, attempts=0)
             if updates.get("result"):
                 j["events"] = (j["events"]+[dict(at=int(time.time()), text=updates["result"])])[-12:]
         except Exception as exc:
             j["attempts"] += 1
             j["note"] = str(exc) if isinstance(exc, Problem) else "Check connection or provider reply"
+            if desktop_manager:
+                j["note"]=str(exc) if isinstance(exc,desktop_manager.NotReady) else "Check ChatGPT login, usage limit and website"
+                if j["attempts"]>=3 and j["phase"]=="plan":
+                    j["phase"]="paused"
             if j["phase"] in WRITES:
                 j.update(phase="review", note=j["note"]+" · Check provider. No automatic resubmission.")
             elif j["attempts"] >= 5 and j["phase"] != "plan":
@@ -388,13 +406,22 @@ class Handler(BaseHTTPRequestHandler):
         self.connection.settimeout(12)
         if self.path == "/" and self.command == "GET":
             return self.reply(200, Path(__file__).with_name("index.html").read_bytes(), True)
+        if self.path == "/api/open" and self.command=="POST" and desktop_manager:
+            if self.headers.get("Host")!="127.0.0.1:"+str(self.server.server_port) or self.headers.get("Origin")!="http://127.0.0.1:"+str(self.server.server_port):
+                return self.reply(403,{"error":"Local dashboard only"})
+            with self.server.scheduler.lock:
+                ticket=getattr(self.server,"ticket",b"")
+                if ticket and time.monotonic()<self.server.expires and hmac.compare_digest(ticket,self.headers.get("X-Jarvis-Launch","").encode()):
+                    self.server.ticket=b""
+                    return self.reply(200,{"token":self.server.secret.decode()})
+            return self.reply(401,{"error":"Launch link expired. Reopen ChatGPT Manager."})
         auth = self.headers.get("Authorization", "").encode()
         if not hmac.compare_digest(auth, b"Bearer " + self.server.secret):
             return self.reply(401, {"error":"Invalid worker token"})
         db = self.server.scheduler
         if self.command == "GET" and self.path == "/api/jobs":
             return self.reply(200, dict(jobs=sorted(db.all(), key=lambda j:j["ends"], reverse=True),
-                model=env("MODEL_ID",""), sites=env("SITE_HOSTS",""), render=bool(env("RUNWAY_KEY")),
+                manager=bool(desktop_manager),temporary=getattr(self.server,"temporary",False),model=env("MODEL_ID",""), sites=env("SITE_HOSTS",""), render=bool(env("RUNWAY_KEY")),
                 account=env("IG_USER_ID","") if env("IG_TOKEN") else "", **services.capabilities()))
         if self.command == "POST":
             try:
@@ -441,13 +468,39 @@ def server(host, port, scheduler, secret):
 
 
 def main():
+    global desktop_manager
     if hasattr(os, "umask"):
         os.umask(0o077)
-    check(env("MODEL_ID") and not endpoint(env("MODEL_BASE",""), True).query, "Set MODEL_ID and MODEL_BASE")
-    db = Scheduler(env("DB_PATH","jobs.sqlite"))
-    srv = server(env("HOST","127.0.0.1"),int(env("PORT","8787")),db,env("WORKER_TOKEN",""))
+    if sys.argv[1:] in (["--chatgpt"],["--chatgpt-desktop"]):
+        spec=importlib.util.spec_from_file_location("local_chatgpt",Path(__file__).with_name("manager.py"))
+        desktop_manager=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(desktop_manager)
+        try:
+            desktop_manager.signed_in()
+        except Exception:
+            print("Open Codex and sign in with ChatGPT first.",flush=True)
+            return 1
+        root=Path(env("LOCALAPPDATA",str(Path.home())))/"JarvisOne"/"DayJobs"
+        root.mkdir(parents=True,exist_ok=True)
+        path=":memory:" if shutil.disk_usage(root).free<8*1024*1024 else str(root/"manager.sqlite")
+        os.environ.update(MODEL_ID="ChatGPT · Codex",MODEL_KEY="",MODEL_BASE="http://127.0.0.1")
+        # Keep this session separate. Never inherit keys for unrelated providers.
+        for key in ("IG_TOKEN","IG_USER_ID","RUNWAY_KEY","SUPABASE_KEY","GROQ_KEY","PEXELS_KEY","DUCKDNS_TOKEN"):
+            os.environ.pop(key,None)
+        db=Scheduler(path)
+        srv=server("127.0.0.1",0,db,secrets.token_urlsafe(32))
+        srv.temporary=path==":memory:"
+        srv.ticket=secrets.token_urlsafe(32).encode()
+        srv.expires=time.monotonic()+120
+    else:
+        check(env("MODEL_ID") and not endpoint(env("MODEL_BASE",""), True).query, "Set MODEL_ID and MODEL_BASE")
+        db = Scheduler(env("DB_PATH","jobs.sqlite"))
+        srv = server(env("HOST","127.0.0.1"),int(env("PORT","8787")),db,env("WORKER_TOKEN",""))
     print("Jarvis Day jobs listening on port", srv.server_port, flush=True)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    if desktop_manager:
+        import webbrowser
+        webbrowser.open("http://127.0.0.1:"+str(srv.server_port)+"/#open="+srv.ticket.decode())
     stopped = threading.Event()
     if env("DUCKDNS_SUBDOMAIN") and env("DUCKDNS_TOKEN") and sys.argv[1:] != ["--desktop"]:
         def update_dns():
@@ -459,7 +512,7 @@ def main():
                     print("DuckDNS unavailable", flush=True)
                 stopped.wait(600)
         threading.Thread(target=update_dns, daemon=True).start()
-    if sys.argv[1:] == ["--desktop"]:
+    if sys.argv[1:] in (["--desktop"],["--chatgpt-desktop"]):
         def monitor():
             try:
                 sys.stdin.buffer.read(1)
@@ -468,7 +521,7 @@ def main():
         threading.Thread(target=monitor, daemon=True).start()
     try:
         while not stopped.is_set():
-            if not db.tick():
+            if not db.tick(lambda:not stopped.is_set()):
                 stopped.wait(2)
     finally:
         srv.shutdown()
@@ -477,4 +530,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

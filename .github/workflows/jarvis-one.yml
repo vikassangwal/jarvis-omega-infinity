@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - 'jarvis-one/**'
+      - '.github/checks/jarvis-workerd.mjs'
       - '.github/workflows/jarvis-one.yml'
   workflow_dispatch:
 
@@ -37,6 +38,10 @@ jobs:
         run: npx --yes wrangler@4.177.0 deploy --dry-run --outdir ../worker-dist
         env:
           WRANGLER_SEND_METRICS: "false"
+      - name: Cloudflare workerd and D1 integration
+        run: |
+          npm install --no-save --prefix ../.github/checks --no-audit --no-fund miniflare@5.20261217.1
+          node ../.github/checks/jarvis-workerd.mjs
 
   apps:
     runs-on: windows-latest

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {Miniflare, Response} from 'miniflare';
+import {Miniflare, Response, convertV4MiniflareOptions} from 'miniflare';
 import {setTimeout as delay} from 'node:timers/promises';
 import {randomUUID} from 'node:crypto';
 
@@ -11,7 +11,7 @@ const source=text('cloud/edge.mjs').replaceAll('export async function','async fu
   + text('cloud/worker.mjs').replace(/^import .*$/gm,'');
 const token=randomUUID();
 let modelCalls=0;
-const mf=new Miniflare({
+const mf=new Miniflare(convertV4MiniflareOptions({
   modules:true,script:source,compatibilityDate:'2026-11-01',d1Databases:['DB'],
   bindings:{WORKER_TOKEN:token, MODEL_BASE:'https://model.example/v1',MODEL_ID:'fixture',SITE_HOSTS:'example.org'},
   outboundService:async req=>{
@@ -28,7 +28,7 @@ const mf=new Miniflare({
     }
     return new Response('Unexpected request',{status:400});
   }
-});
+}));
 const api=async(path='',body,tokenValue=token)=>{
   const r=await mf.dispatchFetch('https://example.test/api/jobs'+path,{
     method:body?'POST':'GET',headers:{authorization:'Bearer '+tokenValue,'content-type':'application/json'},

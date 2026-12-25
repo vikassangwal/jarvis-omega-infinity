@@ -12,8 +12,8 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Jarvis One")]
 [assembly: AssemblyProduct("Jarvis One")]
-[assembly: AssemblyVersion("3.4.0.0")]
-[assembly: AssemblyInformationalVersion("3.4-beta")]
+[assembly: AssemblyVersion("3.5.0.0")]
+[assembly: AssemblyInformationalVersion("3.5-beta")]
 
 sealed class Jarvis : Form {
     const string Fcc = "http://127.0.0.1:8082/v1";
@@ -37,7 +37,7 @@ sealed class Jarvis : Form {
         b.FlatAppearance.BorderSize=0;return b;
     }
     Jarvis(){
-        Text="Jarvis One   •   3.4 Beta"; BackColor=Ink; ForeColor=Color.White;
+        Text="Jarvis One   •   3.5 Beta"; BackColor=Ink; ForeColor=Color.White;
         Font=new Font("Segoe UI",10);AutoScaleMode=AutoScaleMode.Dpi;MinimumSize=new Size(660,590);
         ClientSize=new Size(820,690); StartPosition=FormStartPosition.CenterScreen;
         var grid=new TableLayoutPanel{ColumnCount=4,RowCount=9,Dock=DockStyle.Fill,Padding=new Padding(20,12,20,16)};
@@ -66,7 +66,13 @@ sealed class Jarvis : Form {
         var jobs=ActionButton("Day jobs ↗",false);add(jobs,2,7,1);
         var local=ActionButton("Run on PC",false);add(local,3,7,1);
         local.Click+=async(s,e)=>await StartLocal(local);
-        add(Caption("ChatGPT or Gemini · local sign-in and screen help",9,Hint),0,8,2);
+        var pilot=ActionButton("PC Control  •  माउस और कीबोर्ड",false);add(pilot,0,8,2);
+        pilot.Click+=(s,e)=>{
+            try{
+                string activeManager=managerJob!=null&&!managerJob.HasExited?managerProvider:null;
+                using(var pc=new PcSession(PythonExe(),activeManager))pc.ShowDialog(this);
+            }catch{state.Text="PC Control needs Windows and Python 3.10+.";}
+        };
         var manage=ActionButton("AI Manager ▾",false);add(manage,2,8,2);
         var choices=new ContextMenuStrip();
         choices.Items.Add("ChatGPT · Codex",null,async(s,e)=>await ChatManager(manage,false));
@@ -191,6 +197,7 @@ sealed class Jarvis : Form {
         return proc;
     }
     Process managerJob;
+    string managerProvider;
     async Task ChatManager(Button button,bool gemini){
         string name=gemini?"Gemini":"ChatGPT";
         if(managerJob!=null&&!managerJob.HasExited){
@@ -212,6 +219,7 @@ sealed class Jarvis : Form {
             try{
                 button.Enabled=false;
                 state.Text="Checking local "+name+" sign-in…";
+                managerProvider=gemini?"gemini":"chatgpt";
                 managerJob=LocalProcess(Fcc,name,"",field.Text.Trim(),Secret(),false,true,gemini);
                 var job=managerJob;
                 var line=await job.StandardOutput.ReadLineAsync();
@@ -417,7 +425,9 @@ sealed class Jarvis : Form {
             if(!IsDisposed){send.Enabled=fresh.Enabled=key.Enabled=model.Enabled=server.Enabled=entry.Enabled=true;cancel.Enabled=false;entry.Focus();}
         }
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [STAThread] static int Main(string[] args){
+        SetProcessDPIAware();
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
         if(args.Length==1&&args[0]=="--check-worker")return CheckWorker();
         if(args.Length==1&&args[0]=="--check-desktop"){

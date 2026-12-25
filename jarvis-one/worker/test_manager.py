@@ -72,3 +72,33 @@ class ManagerTests(unittest.TestCase):
             finally:
                 srv.shutdown()
                 t.join(2)
+
+
+class ControlTests(unittest.TestCase):
+    def setUp(self):
+        self.state=dict(goal="Open preview and type a value", history=[],
+                        controls=[dict(id=2,label="Preview",kind="button"),
+                                  dict(id=3,label="Entry",kind="edit")],local_text_available=True)
+
+    def step(self,act,num,**extras):
+        response=dict(action=act,id=num,message="Next",**extras)
+        with patch.object(manager,"answer",return_value=json.dumps(response)):
+            return manager.pc_step(self.state)
+
+    def test_only_visible_id_and_matching_role(self):
+        self.assertEqual(self.step("click",2)["action"],"click")
+        self.assertEqual(self.step("type",3)["id"],3)
+        for act,num in [("type",2),("click",3),("type",0),("click",7),("click",True),
+                        ("run",2),("stop",2),("done",0),("submit",2),("click","2")]:
+            with self.assertRaises(manager.NotReady):
+                self.step(act,num)
+
+    def test_no_arbitrary_input(self):
+        for key in ["text","code","command","coordinates","url","keys"]:
+            with self.assertRaises(manager.NotReady):
+                self.step("type",3,**{key:"untrusted"})
+
+    def test_stop_and_done(self):
+        self.assertEqual(self.step("stop",0)["action"],"stop")
+        self.state["history"]=["clicked Preview"]
+        self.assertEqual(self.step("done",0)["action"],"done")

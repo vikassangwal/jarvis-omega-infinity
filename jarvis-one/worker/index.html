@@ -24,6 +24,17 @@ button,summary{cursor:pointer}button{background:#24344c;font-weight:600}button:h
 <section><p id="cloud"></p><p id="providers"></p>
 <div id="speech" hidden><label>ऑडियो से निर्देश · अधिकतम 4 MB<input type="file" id="audio" accept="audio/mpeg,audio/wav,audio/webm,audio/mp4"></label>
 <button id="listen">Groq Whisper को भेजें</button></div></section></details>
+<section hidden id="screen">
+<div class="row"><h2>स्क्रीन पर मदद</h2><button id="capture">विंडो या स्क्रीन चुनें</button><button id="clear" hidden>साफ़ करें</button></div>
+<p>एक तस्वीर से Windows इसी PC पर टेक्स्ट पढ़ेगा। स्क्रीन शेयर तुरंत बंद हो जाएगी। भेजने से पहले पासवर्ड और निजी जानकारी हटा दें।</p>
+<div id="review" hidden>
+<canvas id="preview" style="max-width:100%;max-height:260px;border-radius:8px" aria-label="चुनी हुई स्क्रीन"></canvas>
+<label>AI को भेजने के लिए टेक्स्ट जाँचें<textarea id="ocr" rows="5" maxlength="8000" autocomplete="off" spellcheck="false"></textarea></label>
+<label>आपका सवाल<input id="question" maxlength="500" autocomplete="off" value="यहाँ क्या लिखा है और मुझे अब क्या करना चाहिए?"></label>
+<button class="go" id="askScreen"></button>
+</div>
+<p role="status" id="readState"></p><pre id="advice"></pre>
+</section>
 <section><form id="add">
 <div class="row"><label>काम का प्रकार<select id="kind"><option value="work">AI से नियमित काम</option><option value="watch">वेबसाइट पर बदलाव</option><option value="reel">Instagram Reel का ड्राफ़्ट</option></select></label>
 <label id="every">अगली जाँच<select id="minutes"><option value="15">हर 15 मिनट</option><option value="60" selected>हर घंटे</option><option value="240">हर 4 घंटे</option><option value="1440">सिर्फ़ एक बार</option></select></label></div>
@@ -37,11 +48,11 @@ button,summary{cursor:pointer}button{background:#24344c;font-weight:600}button:h
 'use strict';
 const $=id=>document.getElementById(id);
 let token='',busy=false,serial=0,previous='';
-let managing=false;
+let managing=false,managerName='ChatGPT';
 function explain(){
  const mode=$('kind').value;
  $('every').hidden=mode==='reel';$('url').required=mode==='watch';
- $('hint').textContent=managing&&mode==='work'?'एक लक्ष्य बताइए। ChatGPT अगला कदम चुनेगा और Jarvis उसके अनुसार पेज पढ़ेगा या ड्राफ़्ट बनाएगा। चुना अंतराल न्यूनतम है।':mode==='reel'?'एक ड्राफ़्ट बनेगा। उपलब्ध होने पर वीडियो खोजें या अलग से खर्च मंज़ूर करें। बिना मंज़ूरी पोस्ट नहीं होगी।':
+ $('hint').textContent=managing&&mode==='work'?'एक लक्ष्य बताइए। '+managerName+' अगला कदम चुनेगा और Jarvis उसके अनुसार पेज पढ़ेगा या ड्राफ़्ट बनाएगा। चुना अंतराल न्यूनतम है।':mode==='reel'?'एक ड्राफ़्ट बनेगा। उपलब्ध होने पर वीडियो खोजें या अलग से खर्च मंज़ूर करें। बिना मंज़ूरी पोस्ट नहीं होगी।':
  mode==='watch'?'24 घंटे तक पेज की जाँच। बदला हुआ टेक्स्ट ही मॉडल को जाएगा। लॉगिन वाले पेज नहीं खुलेंगे।':
  '24 घंटे की अवधि। अपना निर्देश और वैकल्पिक पेज मॉडल को भेजें। नतीजे यहाँ मिलेंगे।';
 }
@@ -60,7 +71,10 @@ const date=t=>new Date(t*1000).toLocaleString();
 function show(data){
  managing=!!data.manager;
  if(managing){
-  $('kind').options[0].textContent='ChatGPT मैनेजर · Jarvis काम करेगा';
+  managerName=data.provider==='gemini'?'Gemini':'ChatGPT';
+  $('screen').hidden=!data.screen||location.hostname!=='127.0.0.1';
+  $('askScreen').textContent='सवाल और जाँचा टेक्स्ट '+managerName+' को भेजें';
+  $('kind').options[0].textContent=managerName+' मैनेजर · Jarvis काम करेगा';
   $('task').placeholder='उदाहरण — दिए गए पेज की हर घंटे जाँच करो और बदलाव का हिंदी में सार लिखो।';
   $('exit').textContent='डैशबोर्ड बंद करें';
   explain();
@@ -68,7 +82,7 @@ function show(data){
  $('info').textContent='मॉडल · '+data.model+'   /   वेबसाइट · '+(data.sites||'कोई होस्ट नहीं जुड़ा');
  $('cloud').textContent=data.edge?'Cloudflare D1 · मोबाइल पर मेरा AI में पता '+location.origin+'/v1, मॉडल jarvis और अपनी निजी Worker token कुंजी डालें।':'Python · SQLite · स्थानीय PC या स्वयं होस्ट किया सर्वर';
  if(managing){
-  $('cloud').textContent='ChatGPT का मौजूदा लॉगिन इस्तेमाल होगा। निर्देश और चुने हुए पेज का टेक्स्ट उसी खाते को भेजा जाएगा। काम रोकने के लिए रोकें दबाएँ।';
+  $('cloud').textContent=managerName+' का मौजूदा लॉगिन इस्तेमाल होगा। निर्देश और चुने हुए पेज का टेक्स्ट उसी खाते को भेजा जाएगा। काम रोकने के लिए रोकें दबाएँ।';
   if(data.temporary)$('info').textContent+=' · डिस्क भरी है। विंडो बंद करने पर ये काम मिट जाएँगे।';
  }
  $('providers').textContent='कनेक्शन सेट हैं · '+[['Pexels',data.stock],['FFmpeg',data.convert],['R2',data.archive],['Supabase',data.sync],['Groq Whisper',data.speech],['Instagram',data.account],['Runway',data.render]].filter(v=>v[1]).map(v=>v[0]).join(', ')+'. सेवाओं की उपलब्धता उपयोग के समय जाँची जाती है।';
@@ -141,14 +155,78 @@ function show(data){
 async function run(fn){
  if(busy)return;
  let id=serial;busy=true;$('notice').textContent='';
- document.querySelectorAll('button').forEach(b=>b.disabled=true);
+ document.querySelectorAll('button:not(#screen button)').forEach(b=>b.disabled=true);
  try{
   if(fn)await fn();
   let data=await api('');
   if(serial===id)show(data);
  }catch(e){$('notice').textContent=e.message;}
- finally{document.querySelectorAll('button').forEach(b=>b.disabled=false);busy=false;}
+ finally{document.querySelectorAll('button:not(#screen button)').forEach(b=>b.disabled=false);busy=false;}
 }
+let frame=0,request;
+function clearScreen(){
+ frame++;
+ request?.abort();
+ $('ocr').value='';$('question').value=$('question').defaultValue;
+ $('advice').textContent=$('readState').textContent='';
+ $('preview').width=$('preview').height=0;
+ $('review').hidden=$('clear').hidden=true;
+ $('capture').disabled=$('askScreen').disabled=$('ocr').disabled=$('question').disabled=false;
+}
+$('clear').onclick=clearScreen;
+window.addEventListener('pagehide',clearScreen);
+async function screenAPI(path,body,mime,timeout){
+ request=new AbortController();
+ const id=setTimeout(()=>request.abort(),timeout);
+ try{
+  const reply=await fetch('/api/screen/'+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':mime},
+    body,cache:'no-store',redirect:'error',signal:request.signal});
+  const data=await reply.json();if(!reply.ok)throw Error(data.error||'फिर कोशिश करें।');return data;
+ }finally{clearTimeout(id)}
+}
+async function snapshot(){
+ if(!navigator.mediaDevices?.getDisplayMedia)throw Error('Edge या Chrome में खोलें।');
+ const stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+ const video=document.createElement('video');
+ let timer;
+ try{
+  video.muted=true;video.srcObject=stream;
+  await Promise.race([video.play(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('तस्वीर नहीं मिली।')),6000)})]);
+  const w=video.videoWidth,h=video.videoHeight;
+  if(!w||!h)throw Error('दूसरी विंडो चुनें।');
+  const canvas=document.createElement('canvas'),scale=Math.min(1,2400/Math.max(w,h));
+  canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
+  canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+  return canvas;
+ }finally{clearTimeout(timer);stream.getTracks().forEach(track=>track.stop());video.srcObject=null}
+}
+$('capture').onclick=async()=>{
+ clearScreen();const id=frame;
+ $('capture').disabled=true;$('askScreen').disabled=true;
+ try{
+  const view=await snapshot();if(id!==frame)return;
+  const canvas=$('preview');canvas.width=view.width;canvas.height=view.height;
+  canvas.getContext('2d').drawImage(view,0,0);
+  $('clear').hidden=$('review').hidden=false;
+  $('ocr').disabled=true;$('readState').textContent='Windows टेक्स्ट पढ़ रहा है…';
+  const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(id!==frame)return;
+  if(!png||png.size>5242880)throw Error('छोटी विंडो चुनें या नीचे टेक्स्ट खुद लिखें।');
+  const data=await screenAPI('ocr',png,'image/png',25000);if(id!==frame)return;
+  $('ocr').value=data.text;$('readState').textContent='अभी AI को कुछ नहीं भेजा गया। टेक्स्ट जाँचकर भेजें।';
+ }catch(e){if(id===frame)$('readState').textContent=e.name==='NotAllowedError'?'स्क्रीन साझा नहीं हुई।':e.message}
+ finally{if(id===frame)$('capture').disabled=$('askScreen').disabled=$('ocr').disabled=false}
+};
+$('askScreen').onclick=async()=>{
+ const id=frame,text=$('ocr').value.trim(),question=$('question').value.trim();
+ if(!text||!question){$('readState').textContent='टेक्स्ट और सवाल दोनों लिखें।';return}
+ $('advice').textContent='';$('readState').textContent=managerName+' से पूछ रहा हूँ…';
+ $('askScreen').disabled=$('ocr').disabled=$('question').disabled=$('capture').disabled=true;
+ try{
+  const data=await screenAPI('explain',JSON.stringify({text,question}),'application/json',190000);
+  if(id===frame){$('advice').textContent=data.answer;$('readState').textContent='मैनेजर का सुझाव'}
+ }catch(e){if(id===frame)$('readState').textContent=e.message}
+ finally{if(id===frame)$('askScreen').disabled=$('ocr').disabled=$('question').disabled=$('capture').disabled=false}
+};
 $('listen').onclick=async()=>{
  const file=$('audio').files[0];
  if(!file||file.size>4194304){$('notice').textContent='4 MB तक की ऑडियो फ़ाइल चुनें।';return}

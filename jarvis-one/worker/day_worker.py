@@ -20,6 +20,7 @@ _spec = importlib.util.spec_from_file_location("jarvis_services", Path(__file__)
 services = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(services)
 import threading
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -31,7 +32,7 @@ from uuid import uuid4
 
 desktop_manager = None
 env = os.environ.get
-AGENT = "JarvisOne/3.3"
+AGENT = "JarvisOne/3.4"
 RUNWAY = "https://api.dev.runwayml.com/v1"
 IG = "https://graph.instagram.com/v27.0"
 WAIT = {"draft", "preview", "paused", "failed", "review", "published", "stopped", "expired"}
@@ -365,7 +366,7 @@ class Scheduler:
             j["attempts"] += 1
             j["note"] = str(exc) if isinstance(exc, Problem) else "Check connection or provider reply"
             if desktop_manager:
-                j["note"]=str(exc) if isinstance(exc,desktop_manager.NotReady) else "Check ChatGPT login, usage limit and website"
+                j["note"]=str(exc) if isinstance(exc,desktop_manager.NotReady) else "Check manager login, usage limit and website"
                 if j["attempts"]>=3 and j["phase"]=="plan":
                     j["phase"]="paused"
             if j["phase"] in WRITES:
@@ -414,18 +415,41 @@ class Handler(BaseHTTPRequestHandler):
                 if ticket and time.monotonic()<self.server.expires and hmac.compare_digest(ticket,self.headers.get("X-Jarvis-Launch","").encode()):
                     self.server.ticket=b""
                     return self.reply(200,{"token":self.server.secret.decode()})
-            return self.reply(401,{"error":"Launch link expired. Reopen ChatGPT Manager."})
+            return self.reply(401,{"error":"Launch link expired. Reopen AI Manager."})
         auth = self.headers.get("Authorization", "").encode()
         if not hmac.compare_digest(auth, b"Bearer " + self.server.secret):
             return self.reply(401, {"error":"Invalid worker token"})
         db = self.server.scheduler
         if self.command == "GET" and self.path == "/api/jobs":
             return self.reply(200, dict(jobs=sorted(db.all(), key=lambda j:j["ends"], reverse=True),
-                manager=bool(desktop_manager),temporary=getattr(self.server,"temporary",False),model=env("MODEL_ID",""), sites=env("SITE_HOSTS",""), render=bool(env("RUNWAY_KEY")),
+                manager=bool(desktop_manager),provider=desktop_manager.provider if desktop_manager else None,
+                screen=bool(desktop_manager and os.name=="nt"),temporary=getattr(self.server,"temporary",False),model=env("MODEL_ID",""), sites=env("SITE_HOSTS",""), render=bool(env("RUNWAY_KEY")),
                 account=env("IG_USER_ID","") if env("IG_TOKEN") else "", **services.capabilities()))
         if self.command == "POST":
             try:
                 length = int(self.headers.get("Content-Length","0"))
+                if self.path in ("/api/screen/ocr","/api/screen/explain"):
+                    origin="127.0.0.1:"+str(self.server.server_port)
+                    if not desktop_manager or self.server.server_address[0]!="127.0.0.1" or self.headers.get("Host")!=origin or self.headers.get("Origin")!="http://"+origin:
+                        return self.reply(403,{"error":"Local dashboard only"})
+                    if not self.server.screen_lock.acquire(blocking=False):
+                        return self.reply(429,{"error":"Another screen request is running."})
+                    try:
+                        if self.path.endswith("/ocr"):
+                            check(os.name=="nt" and 0 < length <= 5242880 and self.headers.get_content_type()=="image/png","Use a Windows screenshot up to 5 MiB")
+                            return self.reply(200,{"text":desktop_manager.screen_text(self.rfile.read(length))})
+                        check(0 < length <= 51200 and self.headers.get_content_type()=="application/json","Invalid screen request")
+                        data=json.loads(self.rfile.read(length))
+                        check(isinstance(data,dict),"Expected screen text and question")
+                        text,question=data.get("text"),data.get("question")
+                        check(isinstance(text,str) and text.strip() and len(text)<=8000 and isinstance(question,str) and question.strip() and len(question)<=500,"Check text and question length")
+                        return self.reply(200,{"answer":desktop_manager.explain(text,question)})
+                    except desktop_manager.NotReady as e:
+                        return self.reply(503,{"error":str(e)})
+                    except (OSError,TimeoutError,subprocess.SubprocessError):
+                        return self.reply(503,{"error":"Screen request unavailable. Check Windows OCR or manager sign-in."})
+                    finally:
+                        self.server.screen_lock.release()
                 if self.path == "/api/transcribe":
                     check(services.capabilities()["speech"] and 0 < length <= 4194304, "Check Groq key and 4 MiB audio limit")
                     try:
@@ -463,6 +487,7 @@ class Handler(BaseHTTPRequestHandler):
 def server(host, port, scheduler, secret):
     check(len(secret) >= 24 and secret.isascii() and not re.search(r"\s", secret), "Set WORKER_TOKEN (24+ ASCII characters)")
     srv = ThreadingHTTPServer((host,port), Handler)
+    srv.screen_lock = threading.Lock()
     srv.secret, srv.scheduler = secret.encode(), scheduler
     return srv
 
@@ -471,19 +496,24 @@ def main():
     global desktop_manager
     if hasattr(os, "umask"):
         os.umask(0o077)
-    if sys.argv[1:] in (["--chatgpt"],["--chatgpt-desktop"]):
-        spec=importlib.util.spec_from_file_location("local_chatgpt",Path(__file__).with_name("manager.py"))
+    if sys.argv[1:] in (["--chatgpt"],["--chatgpt-desktop"],["--gemini"],["--gemini-desktop"]):
+        spec=importlib.util.spec_from_file_location("local_manager",Path(__file__).with_name("manager.py"))
         desktop_manager=importlib.util.module_from_spec(spec)
         spec.loader.exec_module(desktop_manager)
+        gemini=sys.argv[1].startswith("--gemini")
+        desktop_manager.configure("gemini" if gemini else "chatgpt")
         try:
             desktop_manager.signed_in()
+        except desktop_manager.NotReady as exc:
+            print(str(exc),flush=True)
+            return 1
         except Exception:
-            print("Open Codex and sign in with ChatGPT first.",flush=True)
+            print("Manager sign-in check failed. Check CLI installation and network.",flush=True)
             return 1
         root=Path(env("LOCALAPPDATA",str(Path.home())))/"JarvisOne"/"DayJobs"
         root.mkdir(parents=True,exist_ok=True)
-        path=":memory:" if shutil.disk_usage(root).free<8*1024*1024 else str(root/"manager.sqlite")
-        os.environ.update(MODEL_ID="ChatGPT · Codex",MODEL_KEY="",MODEL_BASE="http://127.0.0.1")
+        path=":memory:" if shutil.disk_usage(root).free<8*1024*1024 else str(root/("gemini.sqlite" if gemini else "manager.sqlite"))
+        os.environ.update(MODEL_ID="Gemini · Google" if gemini else "ChatGPT · Codex",MODEL_KEY="",MODEL_BASE="http://127.0.0.1")
         # Keep this session separate. Never inherit keys for unrelated providers.
         for key in ("IG_TOKEN","IG_USER_ID","RUNWAY_KEY","SUPABASE_KEY","GROQ_KEY","PEXELS_KEY","DUCKDNS_TOKEN"):
             os.environ.pop(key,None)
@@ -512,7 +542,7 @@ def main():
                     print("DuckDNS unavailable", flush=True)
                 stopped.wait(600)
         threading.Thread(target=update_dns, daemon=True).start()
-    if sys.argv[1:] in (["--desktop"],["--chatgpt-desktop"]):
+    if sys.argv[1:] in (["--desktop"],["--chatgpt-desktop"],["--gemini-desktop"]):
         def monitor():
             try:
                 sys.stdin.buffer.read(1)

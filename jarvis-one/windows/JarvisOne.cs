@@ -12,8 +12,8 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Jarvis One")]
 [assembly: AssemblyProduct("Jarvis One")]
-[assembly: AssemblyVersion("3.3.1.0")]
-[assembly: AssemblyInformationalVersion("3.3.1-beta")]
+[assembly: AssemblyVersion("3.4.0.0")]
+[assembly: AssemblyInformationalVersion("3.4-beta")]
 
 sealed class Jarvis : Form {
     const string Fcc = "http://127.0.0.1:8082/v1";
@@ -37,7 +37,7 @@ sealed class Jarvis : Form {
         b.FlatAppearance.BorderSize=0;return b;
     }
     Jarvis(){
-        Text="Jarvis One   •   3.3.1 Beta"; BackColor=Ink; ForeColor=Color.White;
+        Text="Jarvis One   •   3.4 Beta"; BackColor=Ink; ForeColor=Color.White;
         Font=new Font("Segoe UI",10);AutoScaleMode=AutoScaleMode.Dpi;MinimumSize=new Size(660,590);
         ClientSize=new Size(820,690); StartPosition=FormStartPosition.CenterScreen;
         var grid=new TableLayoutPanel{ColumnCount=4,RowCount=9,Dock=DockStyle.Fill,Padding=new Padding(20,12,20,16)};
@@ -66,16 +66,23 @@ sealed class Jarvis : Form {
         var jobs=ActionButton("Day jobs ↗",false);add(jobs,2,7,1);
         var local=ActionButton("Run on PC",false);add(local,3,7,1);
         local.Click+=async(s,e)=>await StartLocal(local);
-        add(Caption("Use your ChatGPT login for a local manager. Keep Jarvis running.",9,Hint),0,8,2);
-        var manage=ActionButton("ChatGPT Manager",false);add(manage,2,8,2);
-        manage.Click+=async(s,e)=>await ChatManager(manage);
+        add(Caption("ChatGPT or Gemini · local sign-in and screen help",9,Hint),0,8,2);
+        var manage=ActionButton("AI Manager ▾",false);add(manage,2,8,2);
+        var choices=new ContextMenuStrip();
+        choices.Items.Add("ChatGPT · Codex",null,async(s,e)=>await ChatManager(manage,false));
+        choices.Items.Add("Gemini · Google",null,async(s,e)=>await ChatManager(manage,true));
+        manage.Click+=async(s,e)=>{
+            if(managerJob!=null&&!managerJob.HasExited)await ChatManager(manage,false);
+            else choices.Show(manage,0,manage.Height);
+        };
+        manage.Disposed+=(s,e)=>choices.Dispose();
         jobs.Click+=(s,e)=>{try{Process.Start(new ProcessStartInfo(Endpoint(worker.Text).AbsoluteUri){UseShellExecute=true});}
             catch{state.Text="Check the worker URL and browser settings.";}}; 
         send.Click+=async(s,e)=>await Send();
         entry.KeyDown+=async(s,e)=>{if(e.KeyCode==Keys.Enter&&!e.Shift){e.SuppressKeyPress=true;await Send();}};
         cancel.Enabled=false;cancel.Click+=(s,e)=>Stop();
         FormClosing+=(s,e)=>{
-            if(managerJob!=null&&!managerJob.HasExited&&e.CloseReason==CloseReason.UserClosing&&MessageBox.Show("Closing Jarvis stops the ChatGPT manager. Close?",Text,MessageBoxButtons.YesNo)!=DialogResult.Yes){e.Cancel=true;return;}
+            if(managerJob!=null&&!managerJob.HasExited&&e.CloseReason==CloseReason.UserClosing&&MessageBox.Show("Closing Jarvis stops the active manager. Close?",Text,MessageBoxButtons.YesNo)!=DialogResult.Yes){e.Cancel=true;return;}
             if(localJob!=null&&!localJob.HasExited){
                 if(e.CloseReason==CloseReason.UserClosing&&MessageBox.Show("Local jobs will pause. Close Jarvis?",Text,MessageBoxButtons.YesNo)!=DialogResult.Yes){e.Cancel=true;return;}
                 localJob.StandardInput.Close();
@@ -160,17 +167,17 @@ sealed class Jarvis : Form {
         }
         throw new FileNotFoundException("Python 3.10+ not found");
     }
-    static Process LocalProcess(string api,string id,string key,string sites,string secret,bool test,bool manager=false){
+    static Process LocalProcess(string api,string id,string key,string sites,string secret,bool test,bool manager=false,bool gemini=false){
         if(String.IsNullOrWhiteSpace(id))throw new ArgumentException();
         string python=PythonExe();
         string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JarvisOne",manager?"LocalManager":"DayJobs");
         Directory.CreateDirectory(path);
-        foreach(string file in new[]{"day_worker.py","index.html","services.py","manager.py"}){
+        foreach(string file in new[]{"day_worker.py","index.html","services.py","manager.py","screen.ps1"}){
             using(var source=Assembly.GetExecutingAssembly().GetManifestResourceStream(file))
             using(var target=new FileStream(Path.Combine(path,file),FileMode.Create,FileAccess.Write,FileShare.None))
                 source.CopyTo(target);
         }
-        var start=new ProcessStartInfo(python,manager?"-I -B day_worker.py --chatgpt-desktop":"-I -B day_worker.py --desktop"){
+        var start=new ProcessStartInfo(python,manager?(gemini?"-I -B day_worker.py --gemini-desktop":"-I -B day_worker.py --chatgpt-desktop"):"-I -B day_worker.py --desktop"){
             UseShellExecute=false,WorkingDirectory=path,CreateNoWindow=true,
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
         var vars=start.EnvironmentVariables;
@@ -184,41 +191,46 @@ sealed class Jarvis : Form {
         return proc;
     }
     Process managerJob;
-    async Task ChatManager(Button button){
+    async Task ChatManager(Button button,bool gemini){
+        string name=gemini?"Gemini":"ChatGPT";
         if(managerJob!=null&&!managerJob.HasExited){
-            if(MessageBox.Show("Stop the ChatGPT manager? The current request may finish.",Text,MessageBoxButtons.YesNo)==DialogResult.Yes){
+            if(MessageBox.Show("Stop the active manager? The current request may finish.",Text,MessageBoxButtons.YesNo)==DialogResult.Yes){
                 managerJob.StandardInput.Close();
                 state.Text="Stopping manager after the current request.";
             }
             return;
         }
-        using(var dialog=new Form{Text="ChatGPT Manager",ClientSize=new Size(550,212),Font=Font,BackColor=Ink,ForeColor=Color.White,StartPosition=FormStartPosition.CenterParent,MinimizeBox=false,MaximizeBox=false}){
+        using(var dialog=new Form{Text=name+" Manager",ClientSize=new Size(560,242),Font=Font,BackColor=Ink,ForeColor=Color.White,StartPosition=FormStartPosition.CenterParent,MinimizeBox=false,MaximizeBox=false}){
             var stack=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(12),RowCount=3,ColumnCount=1};
             dialog.Controls.Add(stack);
             stack.RowStyles.Add(new RowStyle(SizeType.Percent,100));stack.RowStyles.Add(new RowStyle(SizeType.Absolute,42));stack.RowStyles.Add(new RowStyle(SizeType.Absolute,42));
-            stack.Controls.Add(Caption("Use your local Codex sign-in. Goals and selected page text go to ChatGPT. Previous jobs can resume. Keep this PC and Jarvis open. Enter permitted public website hosts, separated by commas, or leave blank.",10,Hint),0,0);
+            stack.Controls.Add(Caption("Use "+(gemini?"Antigravity CLI with Google":"Codex with ChatGPT")+". Goals and selected page text go to "+name+". Screen text is sent after review. Previous jobs can resume. Keep Jarvis open. Enter allowed website hosts separated by commas, or leave blank.",10,Hint),0,0);
             var field=Box("");stack.Controls.Add(field,0,1);
-            var go=ActionButton("Start with ChatGPT login",true);stack.Controls.Add(go,0,2);
+            var go=ActionButton("Start with "+name+" login",true);stack.Controls.Add(go,0,2);
             go.DialogResult=DialogResult.OK;dialog.AcceptButton=go;
             if(dialog.ShowDialog(this)!=DialogResult.OK)return;
             try{
                 button.Enabled=false;
-                state.Text="Checking local ChatGPT sign-in…";
-                managerJob=LocalProcess(Fcc,"ChatGPT","",""+field.Text.Trim(),Secret(),false,true);
+                state.Text="Checking local "+name+" sign-in…";
+                managerJob=LocalProcess(Fcc,name,"",field.Text.Trim(),Secret(),false,true,gemini);
                 var job=managerJob;
                 var line=await job.StandardOutput.ReadLineAsync();
                 if(line==null||!line.StartsWith("Jarvis Day jobs listening on port ")){
-                    state.Text="Install the Codex CLI and sign in with ChatGPT first.";return;
+                    state.Text=name+" sign-in unavailable";
+                    var help=gemini?"Install Google Antigravity CLI. Run agy login, then agy models.":"Install the Codex CLI and sign in with ChatGPT first.";
+                    if(line!=null && line.StartsWith("Google account verification"))help=line;
+                    MessageBox.Show(this,help,name+" Manager",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                    return;
                 }
                 button.Text="Stop manager";
                 state.Text="Manager runs while Jarvis is open · see browser";
                 button.Enabled=true;
                 await Task.Run(()=>job.WaitForExit());
                 if(!IsDisposed){
-                    button.Text="ChatGPT";
+                    button.Text="AI Manager ▾";
                     state.Text="Manager stopped. Saved jobs can resume on restart.";
                 }
-            }catch{if(!IsDisposed)state.Text="Check disk, Codex sign-in and Python 3.10+.";}
+            }catch{if(!IsDisposed)state.Text="Check disk, CLI sign-in and Python 3.10+.";}
             finally{if(!IsDisposed)button.Enabled=true;}
         }
     }

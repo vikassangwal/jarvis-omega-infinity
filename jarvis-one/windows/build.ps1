@@ -1,4 +1,4 @@
-param([string]$OutputFile = (Join-Path $PSScriptRoot '..\..\Jarvis-One-3.5-beta.exe'))
+param([string]$OutputFile = (Join-Path $PSScriptRoot '..\..\Jarvis-One-3.6-beta.exe'))
 $ErrorActionPreference = 'Stop'
 $compiler = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $worker = Join-Path $PSScriptRoot '..\worker'

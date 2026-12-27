@@ -15,13 +15,18 @@ $python=if (!$Hosted -and (Test-Path "$env:LOCALAPPDATA\Programs\Python\Python31
 } else { (Get-Command python -CommandType Application | Select-Object -First 1).Source }
 $driver=if ($Live) { Join-Path $PSScriptRoot '..\worker\manager.py' } else { Join-Path $PSScriptRoot 'fixture_manager.py' }
 $test=Join-Path ([IO.Path]::GetTempPath()) ('JarvisCheck-'+[guid]::NewGuid().ToString('N')+'.exe')
+$editor=[IO.Path]::ChangeExtension($test,'editor.exe')
 try {
+    & $compiler /nologo /target:winexe /codepage:65001 /r:System.Windows.Forms.dll /r:System.Drawing.dll "/out:$editor" (Join-Path $PSScriptRoot 'PcEditor.cs')
+    if ($LASTEXITCODE -ne 0) { throw 'Editor fixture build failed' }
     & $compiler /nologo /target:exe /codepage:65001 "/lib:$refs" /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /r:WindowsBase.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/resource:$driver,manager.py" "/out:$test" (Join-Path $PSScriptRoot 'PcSession.cs') (Join-Path $PSScriptRoot 'PcCheck.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Test build failed' }
     & $test $python guard
     if ($LASTEXITCODE -ne 0) { throw 'PC guard check failed' }
-    & $test $python run
+    $mode=if ($Live) {'run'} else {'watch'}
+    & $test $python $mode $editor
     if ($LASTEXITCODE -ne 0) { throw 'PC control test failed' }
 } finally {
+    if (Test-Path -LiteralPath $editor) { Remove-Item -LiteralPath $editor }
     if (Test-Path -LiteralPath $test) { Remove-Item -LiteralPath $test }
 }

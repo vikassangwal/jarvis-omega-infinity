@@ -12,8 +12,8 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Jarvis One")]
 [assembly: AssemblyProduct("Jarvis One")]
-[assembly: AssemblyVersion("3.5.0.0")]
-[assembly: AssemblyInformationalVersion("3.5-beta")]
+[assembly: AssemblyVersion("3.6.0.0")]
+[assembly: AssemblyInformationalVersion("3.6-beta")]
 
 sealed class Jarvis : Form {
     const string Fcc = "http://127.0.0.1:8082/v1";
@@ -37,7 +37,7 @@ sealed class Jarvis : Form {
         b.FlatAppearance.BorderSize=0;return b;
     }
     Jarvis(){
-        Text="Jarvis One   •   3.5 Beta"; BackColor=Ink; ForeColor=Color.White;
+        Text="Jarvis One   •   3.6 Beta"; BackColor=Ink; ForeColor=Color.White;
         Font=new Font("Segoe UI",10);AutoScaleMode=AutoScaleMode.Dpi;MinimumSize=new Size(660,590);
         ClientSize=new Size(820,690); StartPosition=FormStartPosition.CenterScreen;
         var grid=new TableLayoutPanel{ColumnCount=4,RowCount=9,Dock=DockStyle.Fill,Padding=new Padding(20,12,20,16)};

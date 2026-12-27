@@ -102,3 +102,19 @@ class ControlTests(unittest.TestCase):
         self.assertEqual(self.step("stop",0)["action"],"stop")
         self.state["history"]=["clicked Preview"]
         self.assertEqual(self.step("done",0)["action"],"done")
+
+    def test_switch_stays_within_checked_windows(self):
+        self.state.update(active_window=3,windows=[{"id":3},{"id":7}])
+        self.assertEqual(self.step("switch",7)["id"],7)
+        for n in (3,1,0,-1,"7",True):
+            with self.assertRaises(manager.NotReady):
+                self.step("switch",n)
+
+    def test_later_step_and_wait(self):
+        self.state.update(completed_steps=89,history=["W2 clicked Next"],local_text_available=False)
+        self.assertEqual(self.step("click",2)["id"],2)
+        self.assertEqual(self.step("wait",0)["id"],0)
+        with self.assertRaises(manager.NotReady):
+            self.step("wait",1)
+        with self.assertRaises(manager.NotReady):
+            self.step("type",3)
